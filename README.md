@@ -1,0 +1,109 @@
+# SENTINEL TRACE
+
+**Evidence-Resilient AI Cyber Investigation and Response System**
+
+Tagline: **Even when the system falls, the truth survives.**
+
+SENTINEL TRACE is a Phase 1 hackathon prototype for NEXTGEN AI Hackathon 2026. It demonstrates a separate synthetic evidence vault, SHA-256 hash chaining, HMAC-authenticated checkpoints, simulated device monitoring and an operational React dashboard.
+
+## Phase 1 functionality
+- Synthetic cybersecurity event generator with scenarios A, B and C
+- FastAPI event ingestion with validation, duplicate rejection and sequence metadata
+- Independent SQLite evidence vault
+- Canonical JSON hashing and hash-chain verification
+- HMAC-SHA256 checkpoint stored separately from the evidence database
+- Isolated tamper and removal demonstrations
+- Online, not-reporting and unknown simulated device states
+- Professional responsive dashboard
+
+## Stack
+- React, Vite, JavaScript, Tailwind CSS, Lucide React, Axios
+- Python 3.13, FastAPI, Uvicorn, Pydantic, SQLite
+- hashlib, hmac, python-dotenv, requests
+- Pytest
+
+## Repository structure
+```text
+backend/app/          API, database and evidence services
+backend/tests/        Automated Pytest coverage
+simulator/            Synthetic event generator and scenarios
+frontend/src/         Dashboard UI
+docs/                 Architecture and API contract
+```
+
+## Windows 11 setup
+Open PowerShell in the repository root.
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r backend\requirements.txt
+pip install -r simulator\requirements.txt
+npm --prefix frontend install
+Copy-Item backend\.env.example backend\.env
+```
+
+Replace `SENTINEL_HMAC_SECRET` and `SENTINEL_INGESTION_TOKEN` in `backend\.env` with local demo values. Do not expose the backend publicly.
+
+## Run the application
+
+Backend:
+```powershell
+cd backend
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Frontend:
+```powershell
+npm --prefix frontend run dev
+```
+
+Open `http://localhost:5173`. API documentation is at `http://127.0.0.1:8000/docs`.
+
+## Run one synthetic scenario
+With the backend running:
+```powershell
+python simulator\event_generator.py --once --scenario A
+python simulator\event_generator.py --once --scenario B
+python simulator\event_generator.py --once --scenario C
+```
+
+For continuous generation:
+```powershell
+python simulator\event_generator.py --scenario B --device device-alpha
+```
+
+Press Ctrl+C to stop generation. The device will stop reporting while records remain in the evidence vault.
+
+## Single-laptop fallback
+Use `http://localhost:8000` and the token configured in `backend\.env`. The simulator sends events over HTTP to the backend.
+
+## Two-laptop demonstration
+1. On the trusted backend laptop, set `SENTINEL_CORS_ORIGINS` to the frontend origin and run Uvicorn on its local-network address.
+2. Configure the frontend laptop with `VITE_API_URL=http://BACKEND-IP:8000` and run npm.
+3. Set the simulator's `SENTINEL_BACKEND_URL` and `SENTINEL_INGESTION_TOKEN` to match the backend.
+4. Restrict access to a trusted local network and never expose port 8000 publicly.
+
+Example:
+```powershell
+$env:SENTINEL_BACKEND_URL="http://192.168.1.25:8000"
+$env:SENTINEL_INGESTION_TOKEN="your-local-token"
+python simulator\event_generator.py --once --scenario B
+```
+
+## Testing
+```powershell
+cd backend
+python -m pytest -q
+npm --prefix ..\frontend run build
+```
+
+Record executed outcomes in `TEST_RESULTS.md`; do not infer that a test passed until it is run.
+
+## Integrity and limitations
+SHA-256 detects modification and chain inconsistencies in a later verification. The HMAC checkpoint authenticates the stored checkpoint with a secret. This prototype checkpoint stored on the same server is not independent protection against complete server compromise. Hashing does not establish that an event is true or prevent direct database modification.
+
+## Planned phases
+- Phase 2: Gemini investigators, evidence survival engine, dependency graph and stress testing
+- Phase 3: policy-controlled response workflows and extended reporting
