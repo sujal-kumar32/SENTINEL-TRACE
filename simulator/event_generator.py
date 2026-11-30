@@ -1,27 +1,18 @@
 import argparse
 import os
+from pathlib import Path
 import time
-import uuid
-from datetime import datetime, timezone
 import requests
 from dotenv import load_dotenv
 from scenarios import SCENARIOS
+from app.services.scenarios import generate_scenario_events
 
-load_dotenv()
-
-def utc_now(): return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+load_dotenv(Path(__file__).resolve().parents[1] / "backend" / ".env")
 
 def generate(scenario_id="A",device_id="device-alpha",source_sequence=1):
-    scenario=SCENARIOS[scenario_id]
-    events=[]
-    for index,(event_type,severity,username,ip,description,category) in enumerate(scenario["events"],start=source_sequence):
-        events.append({
-          "event_id":str(uuid.uuid4()),"scenario_id":scenario_id,"device_id":device_id,
-          "source_id":f"{device_id}-sensor","source_type":"synthetic_endpoint","source_sequence":index,
-          "timestamp":utc_now(),"event_type":event_type,"severity":severity,"username":username,
-          "session_id":f"session-{uuid.uuid4().hex[:8]}","source_ip":ip,"description":description,
-          "metadata":{"category":category,"simulated":True},"synthetic":True
-        })
+    events=generate_scenario_events(scenario_id,device_id,source_sequence)
+    for event in events:
+        event["timestamp"]=event["timestamp"].isoformat(timespec="seconds").replace("+00:00","Z")
     return events
 
 def send_events(base_url,token,events):
@@ -37,9 +28,11 @@ def main():
     parser.add_argument("--scenario","-s",choices=["A","B","C"],default="A")
     parser.add_argument("--device","-d",default="device-alpha")
     parser.add_argument("--backend",default=os.getenv("SENTINEL_BACKEND_URL","http://localhost:8000"))
-    parser.add_argument("--token",default=os.getenv("SENTINEL_INGESTION_TOKEN","sentinel-demo-token"))
+    parser.add_argument("--token",default=os.getenv("SENTINEL_INGESTION_TOKEN"))
     parser.add_argument("--once",action="store_true")
     args=parser.parse_args()
+    if not args.token:
+        parser.error("Provide --token or configure SENTINEL_INGESTION_TOKEN.")
     sequence=1
     while True:
         events=generate(args.scenario,args.device,sequence)

@@ -44,7 +44,9 @@ npm --prefix frontend install
 Copy-Item backend\.env.example backend\.env
 ```
 
-Replace `SENTINEL_HMAC_SECRET` and `SENTINEL_INGESTION_TOKEN` in `backend\.env` with local demo values. Do not expose the backend publicly.
+Replace `SENTINEL_HMAC_SECRET` with a random value of at least 32 characters and `SENTINEL_INGESTION_TOKEN` with a random value of at least 16 characters in `backend\.env`. The backend fails closed if either is missing or too short. Do not expose the backend publicly.
+
+The original inconsistent demonstration vault is preserved under `backend\data\archive\2026-11-30\`. The current local `.env` points to a separate fresh demo vault at `backend\data\demo-vault.db` and its checkpoint; do not repoint the app to the archived files unless you are intentionally investigating them.
 
 ## Run the application
 

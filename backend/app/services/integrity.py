@@ -22,25 +22,38 @@ def hash_record(record: dict) -> str:
     return hashlib.sha256(canonical(payload).encode()).hexdigest()
 
 def checkpoint_payload(chain_sequence: int, latest_hash: str) -> dict:
+    if not HMAC_SECRET:
+        raise RuntimeError("SENTINEL_HMAC_SECRET is not configured.")
     payload = {"chain_sequence": chain_sequence, "latest_hash": latest_hash}
     payload["hmac"] = hmac.new(HMAC_SECRET, canonical(payload).encode(), hashlib.sha256).hexdigest()
     return payload
 
-def create_checkpoint(db_path=None):
+def checkpoint_path_for(db_path=None, checkpoint_path=None):
+    if checkpoint_path:
+        return Path(checkpoint_path)
+    if db_path:
+        return Path(db_path).with_suffix(".checkpoint.json")
+    return CHECKPOINT_PATH
+
+def create_checkpoint(db_path=None, checkpoint_path=None):
     con = connect(db_path)
     row = con.execute("SELECT chain_sequence,event_hash FROM evidence ORDER BY chain_sequence DESC LIMIT 1").fetchone()
     con.close()
     payload = checkpoint_payload(row["chain_sequence"] if row else 0, row["event_hash"] if row else "")
-    CHECKPOINT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CHECKPOINT_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    target = checkpoint_path_for(db_path, checkpoint_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    temporary.replace(target)
     return payload
 
-def verify(db_path=None):
+def verify(db_path=None, checkpoint_path=None):
     con = connect(db_path)
     rows = con.execute("SELECT * FROM evidence ORDER BY chain_sequence ASC").fetchall()
     violations = []
     expected_seq = 1
     previous = ""
+    source_sequences = {}
     for row in rows:
         record = dict(row)
         record["metadata"] = json.loads(record["metadata_json"])
@@ -51,15 +64,22 @@ def verify(db_path=None):
             violations.append({"type":"chain_break","event_id":record["event_id"]})
         if record["event_hash"] != hash_record(record):
             violations.append({"type":"record_modified","event_id":record["event_id"]})
+        source_id = record["source_id"]
+        previous_source_sequence = source_sequences.get(source_id)
+        if previous_source_sequence is not None and record["source_sequence"] != previous_source_sequence + 1:
+            violations.append({"type":"source_sequence_gap","event_id":record["event_id"],"source_id":source_id,"expected":previous_source_sequence + 1,"actual":record["source_sequence"]})
+        source_sequences[source_id] = record["source_sequence"]
         previous = record["event_hash"]
         expected_seq += 1
     con.close()
     checkpoint_ok = True
     try:
-        saved = json.loads(CHECKPOINT_PATH.read_text(encoding="utf-8"))
+        saved = json.loads(checkpoint_path_for(db_path, checkpoint_path).read_text(encoding="utf-8"))
         payload = {"chain_sequence":saved["chain_sequence"],"latest_hash":saved["latest_hash"]}
         expected_hmac = hmac.new(HMAC_SECRET, canonical(payload).encode(), hashlib.sha256).hexdigest()
         checkpoint_ok = hmac.compare_digest(expected_hmac, saved.get("hmac",""))
+        if not checkpoint_ok:
+            violations.append({"type":"checkpoint_authentication_failed"})
         latest_hash = previous
         latest_seq = expected_seq - 1
         if saved["chain_sequence"] != latest_seq or saved["latest_hash"] != latest_hash:

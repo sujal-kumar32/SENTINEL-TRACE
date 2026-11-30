@@ -1,19 +1,17 @@
 import json
-import shutil
-import threading
-import time
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .config import CORS_ORIGINS, DB_PATH, INGESTION_TOKEN
+from .config import CORS_ORIGINS, DB_PATH, CHECKPOINT_PATH, INGESTION_TOKEN, validate_security_settings
 from .database import init_db, connect
 from .schemas import EventCreate, SimulationRequest
 from .services.evidence_vault import ingest
 from .services.integrity import verify, create_checkpoint, utc_now
+from .services.scenarios import SCENARIOS, generate_scenario_events
+from .services.sqlite_backup import backup_database
 
 app = FastAPI(title="SENTINEL TRACE API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
@@ -22,8 +20,13 @@ simulation_state = {"running": False, "scenario_id":"A", "device_id":"device-alp
 
 @app.on_event("startup")
 def startup():
+    validate_security_settings()
     init_db()
-    create_checkpoint()
+    con=connect()
+    has_evidence=con.execute("SELECT EXISTS(SELECT 1 FROM evidence)").fetchone()[0]
+    con.close()
+    if not CHECKPOINT_PATH.exists() and not has_evidence:
+        create_checkpoint()
 
 @app.exception_handler(Exception)
 async def unhandled(request, exc):
@@ -57,14 +60,15 @@ def events(page:int=Query(1,ge=1),page_size:int=Query(50,ge=1,le=500),device_id:
         if val: clauses.append(f"{col}=?"); params.append(val)
     where=" WHERE "+" AND ".join(clauses) if clauses else ""
     total=con.execute("SELECT COUNT(*) n FROM evidence"+where,params).fetchone()["n"]
-    params.extend([(page-1)*page_size,page_size])
+    params.extend([page_size,(page-1)*page_size])
     rows=con.execute("SELECT * FROM evidence"+where+" ORDER BY chain_sequence DESC LIMIT ? OFFSET ?",params).fetchall()
     con.close()
     integrity=verify()
-    failed={v["event_id"] for v in integrity["violations"] if v["type"] in ("record_modified","chain_break")}
+    failed={v["event_id"] for v in integrity["violations"] if v.get("event_id") and v["type"] in ("record_modified","chain_break")}
     out=[]
     for r in rows:
-        item=row_to_event(r); item["integrity_status"]="integrity_failed" if item["event_id"] in failed else "verified"
+        item=row_to_event(r)
+        item["integrity_status"]="verified" if integrity["status"]=="verified" else ("integrity_failed" if item["event_id"] in failed else "unverified")
         out.append(item)
     return {"items":out,"page":page,"page_size":page_size,"total":total}
 
@@ -73,7 +77,7 @@ def event_detail(event_id:str):
     con=connect(); row=con.execute("SELECT * FROM evidence WHERE event_id=?", (event_id,)).fetchone(); con.close()
     if not row: raise HTTPException(status_code=404,detail="Evidence record not found")
     item=row_to_event(row); status=verify()
-    item["integrity_status"]="integrity_failed" if any(v.get("event_id")==event_id for v in status["violations"]) else "verified"
+    item["integrity_status"]="verified" if status["status"]=="verified" else ("integrity_failed" if any(v.get("event_id")==event_id for v in status["violations"]) else "unverified")
     return item
 
 @app.get("/api/devices")
@@ -86,7 +90,10 @@ def devices():
         state="Unknown"
         if hb:
             age=(now-datetime.fromisoformat(hb.replace("Z","+00:00"))).total_seconds()
-            state="Online" if age<30 and simulation_state["running"] else "Not reporting"
+            latest=connect()
+            last_event=latest.execute("SELECT event_type FROM evidence WHERE device_id=? ORDER BY chain_sequence DESC LIMIT 1",(d["device_id"],)).fetchone()
+            latest.close()
+            state="Not reporting" if (last_event and last_event["event_type"]=="device_disconnection") or age>=30 else "Online"
         d["reporting_status"]=state
         out.append(d)
     return {"items":out,"total":len(out)}
@@ -95,7 +102,16 @@ def devices():
 def device_detail(device_id:str):
     con=connect(); row=con.execute("SELECT * FROM devices WHERE device_id=?", (device_id,)).fetchone(); con.close()
     if not row: raise HTTPException(status_code=404,detail="Device not found")
-    d=dict(row); d["reporting_status"]="Online" if simulation_state["running"] else "Not reporting"; return d
+    d=dict(row)
+    if d["last_heartbeat"]:
+        con=connect()
+        last_event=con.execute("SELECT event_type FROM evidence WHERE device_id=? ORDER BY chain_sequence DESC LIMIT 1",(device_id,)).fetchone()
+        con.close()
+        age=(datetime.now(timezone.utc)-datetime.fromisoformat(d["last_heartbeat"].replace("Z","+00:00"))).total_seconds()
+        d["reporting_status"]="Not reporting" if (last_event and last_event["event_type"]=="device_disconnection") or age>=30 else "Online"
+    else:
+        d["reporting_status"]="Unknown"
+    return d
 
 @app.post("/api/integrity/verify")
 def verify_integrity():
@@ -115,6 +131,9 @@ def stats():
     recent=[row_to_event(r) for r in con.execute("SELECT * FROM evidence ORDER BY chain_sequence DESC LIMIT 8").fetchall()]
     con.close()
     integrity=verify()
+    failed={v["event_id"] for v in integrity["violations"] if v.get("event_id") and v["type"] in ("record_modified","chain_break")}
+    for event in recent:
+        event["integrity_status"]="verified" if integrity["status"]=="verified" else ("integrity_failed" if event["event_id"] in failed else "unverified")
     dev=devices()
     online=sum(1 for d in dev["items"] if d["reporting_status"]=="Online")
     not_reporting=len(dev["items"])-online
@@ -124,19 +143,26 @@ def stats():
 
 @app.get("/api/scenarios")
 def scenarios():
-    return {"items":[
-      {"id":"A","name":"Normal employee activity","description":"Ordinary logins and file access.","ground_truth":"benign_normal_activity"},
-      {"id":"B","name":"Suspected account compromise","description":"Authentication anomalies, sensitive access and outbound transfer.","ground_truth":"suspicious_account_compromise"},
-      {"id":"C","name":"Legitimate admin or VPN activity","description":"Administrative activity with a benign explanation.","ground_truth":"legitimate_administration"}
-    ]}
+    return {"items":[{"id":key,"name":value["name"],"description":value["description"]} for key,value in SCENARIOS.items()]}
 
 @app.post("/api/simulation/start")
 def start(req:SimulationRequest):
+    if req.scenario_id not in SCENARIOS:
+        raise HTTPException(status_code=422,detail="Unknown synthetic scenario")
+    generated=generate_scenario_events(req.scenario_id,req.device_id)
+    stored=[ingest(event) for event in generated]
     simulation_state.update(running=True,scenario_id=req.scenario_id,device_id=req.device_id)
-    return {"status":"started","scenario_id":req.scenario_id,"device_id":req.device_id}
+    return {"status":"started","scenario_id":req.scenario_id,"device_id":req.device_id,"events_created":sum(not item["duplicate"] for item in stored)}
 
 @app.post("/api/simulation/stop")
-def stop(): simulation_state["running"]=False; return {"status":"stopped","evidence_preserved":True}
+def stop():
+    if simulation_state["running"]:
+        device_id=simulation_state["device_id"]
+        event=generate_scenario_events("A",device_id)[0]
+        event.update(event_type="device_disconnection",description="Synthetic device stopped reporting",metadata={"category":"device status","simulated":True})
+        ingest(event)
+    simulation_state["running"]=False
+    return {"status":"stopped","evidence_preserved":True}
 
 @app.post("/api/simulation/reset")
 def reset():
@@ -152,7 +178,8 @@ sandbox_db=DB_PATH.parent/"sandbox-evidence.db"
 
 @app.post("/api/demo/tamper")
 def demo_tamper():
-    shutil.copy2(DB_PATH,sandbox_db)
+    if not sandbox_db.exists():
+        backup_database(sandbox_db)
     con=connect(sandbox_db); row=con.execute("SELECT * FROM evidence LIMIT 1").fetchone()
     if not row: con.close(); return {"status":"no_evidence","detail":"Reset or ingest evidence first"}
     con.execute("UPDATE evidence SET description=? WHERE event_id=?",("SANDBOX MODIFIED DESCRIPTION",row["event_id"]))
@@ -161,7 +188,8 @@ def demo_tamper():
 
 @app.post("/api/demo/remove-evidence")
 def demo_remove():
-    shutil.copy2(DB_PATH,sandbox_db)
+    if not sandbox_db.exists():
+        backup_database(sandbox_db)
     con=connect(sandbox_db); row=con.execute("SELECT * FROM evidence LIMIT 1").fetchone()
     if not row: con.close(); return {"status":"no_evidence"}
     con.execute("DELETE FROM evidence WHERE event_id=?",(row["event_id"],)); con.commit(); con.close()
@@ -169,12 +197,15 @@ def demo_remove():
 
 @app.post("/api/demo/restore")
 def demo_restore():
-    sandbox_db.unlink(missing_ok=True)
-    if not DB_PATH.exists(): init_db()
-    return {"status":"restored","original_vault_unchanged":True}
+    if not DB_PATH.exists():
+        raise HTTPException(status_code=404, detail="Original evidence vault is unavailable")
+    for path in (sandbox_db, Path(f"{sandbox_db}-wal"), Path(f"{sandbox_db}-shm")):
+        path.unlink(missing_ok=True)
+    backup_database(sandbox_db)
+    return {"status":"restored","original_vault_unchanged":True,"sandbox_database":sandbox_db.name}
 
 @app.post("/api/demo/verify")
 def demo_verify():
     if not sandbox_db.exists():
         return {"status":"unverified","violations":[{"type":"sandbox_missing","detail":"Create a sandbox tamper or removal first"}],"record_count":0,"checkpoint_ok":False}
-    return verify(sandbox_db)
+    return verify(sandbox_db,CHECKPOINT_PATH)

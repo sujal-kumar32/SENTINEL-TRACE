@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from ..database import connect
 from .integrity import hash_record, utc_now, create_checkpoint
 
-def ingest(event: dict, db_path=None):
+def ingest(event: dict, db_path=None, checkpoint_path=None):
     con = connect(db_path)
     try:
         con.execute("BEGIN IMMEDIATE")
@@ -35,12 +35,14 @@ def ingest(event: dict, db_path=None):
           record.get("session_id"),record.get("source_ip"),record["description"],json.dumps(record["metadata"],sort_keys=True),
           1 if record["synthetic"] else 0,receipt,record["event_hash"],previous_hash,chain_sequence
         ))
+        heartbeat = receipt if record["event_type"] == "device_heartbeat" else None
         con.execute("""INSERT INTO devices(device_id,device_name,last_heartbeat,last_received_event,total_received_events)
           VALUES(?,?,?,?,1) ON CONFLICT(device_id) DO UPDATE SET
+          last_heartbeat=COALESCE(excluded.last_heartbeat,last_heartbeat),
           last_received_event=excluded.last_received_event,total_received_events=total_received_events+1""",
-          (record["device_id"],record["device_id"],receipt,receipt))
+          (record["device_id"],record["device_id"],heartbeat,receipt))
         con.commit()
-        create_checkpoint(db_path)
+        create_checkpoint(db_path, checkpoint_path)
         return {"duplicate":False,"event_id":record["event_id"],"chain_sequence":chain_sequence,"event_hash":record["event_hash"]}
     finally:
         con.close()
