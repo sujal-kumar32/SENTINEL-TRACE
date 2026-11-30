@@ -334,16 +334,25 @@ def test_gemini_structured_client_validates_schema_and_reports_tokens(monkeypatc
         "limitations": [],
     })
     fake_response = SimpleNamespace(
-        text=response_json,
-        usage_metadata=SimpleNamespace(prompt_token_count=12, candidates_token_count=18, total_token_count=30),
+        output_text=response_json,
+        usage=SimpleNamespace(total_input_tokens=12, total_output_tokens=18, total_tokens=30),
     )
-    fake_models = SimpleNamespace(generate_content=lambda **_: fake_response)
+    captured = {}
+    def create_interaction(**kwargs):
+        captured.update(kwargs)
+        return fake_response
+    fake_interactions = SimpleNamespace(create=create_interaction)
     monkeypatch.setattr(gemini_client, "GEMINI_API_KEY", "test-only-key")
     monkeypatch.setattr(gemini_client, "GEMINI_MODEL", "test-model")
-    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(models=fake_models))
+    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(interactions=fake_interactions))
     result = gemini_client.generate_structured("system instruction", {"evidence_records": []}, InvestigatorOutput)
     assert result.output.investigation_id == "investigation-1"
     assert result.token_usage == {"prompt_tokens": 12, "output_tokens": 18, "total_tokens": 30}
+    assert captured["response_format"]["additionalProperties"] is False
+    assert "maxLength" not in json.dumps(captured["response_format"])
+    assert '"default"' not in json.dumps(captured["response_format"])
+    assert captured["store"] is False
+    assert captured["response_mime_type"] == "application/json"
 
 
 def test_gemini_client_retries_transient_failures_and_surfaces_final_error(monkeypatch):
@@ -358,10 +367,55 @@ def test_gemini_client_retries_transient_failures_and_surfaces_final_error(monke
     monkeypatch.setattr(gemini_client, "GEMINI_API_KEY", "test-only-key")
     monkeypatch.setattr(gemini_client, "GEMINI_MODEL", "test-model")
     monkeypatch.setattr(gemini_client.time, "sleep", lambda _: None)
-    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(models=SimpleNamespace(generate_content=fail)))
-    with pytest.raises(gemini_client.GeminiServiceError, match="TimeoutError"):
+    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(interactions=SimpleNamespace(create=fail)))
+    with pytest.raises(gemini_client.GeminiServiceError, match="backend network access"):
         gemini_client.generate_structured("system", {"evidence_records": []}, InvestigatorOutput)
     assert calls["count"] == 3
+
+
+def test_gemini_client_does_not_retry_daily_rate_limit(monkeypatch):
+    from google import genai
+    from app.agents import gemini_client
+    from app.investigation_schemas import InvestigatorOutput
+
+    calls = {"count": 0}
+    class RateLimitedRequest(Exception):
+        code = 429
+
+    def reject(**_):
+        calls["count"] += 1
+        raise RateLimitedRequest("provider details are not surfaced")
+
+    monkeypatch.setattr(gemini_client, "GEMINI_API_KEY", "test-only-key")
+    monkeypatch.setattr(gemini_client, "GEMINI_MODEL", "test-model")
+    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(interactions=SimpleNamespace(create=reject)))
+
+    with pytest.raises(gemini_client.GeminiServiceError, match="quota or rate limit"):
+        gemini_client.generate_structured("system", {"evidence_records": []}, InvestigatorOutput)
+
+    assert calls["count"] == 1
+
+
+def test_gemini_client_explains_rejected_credentials_without_exposing_provider_payload(monkeypatch):
+    from google import genai
+    from app.agents import gemini_client
+    from app.investigation_schemas import InvestigatorOutput
+
+    class RejectedRequest(Exception):
+        code = 403
+
+    def reject(**_):
+        raise RejectedRequest("provider payload must not be surfaced")
+
+    monkeypatch.setattr(gemini_client, "GEMINI_API_KEY", "test-only-key")
+    monkeypatch.setattr(gemini_client, "GEMINI_MODEL", "test-model")
+    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(interactions=SimpleNamespace(create=reject)))
+
+    with pytest.raises(gemini_client.GeminiServiceError, match="HTTP 403") as error:
+        gemini_client.generate_structured("system", {"evidence_records": []}, InvestigatorOutput)
+
+    assert "test-only-key" not in str(error.value)
+    assert "provider payload" not in str(error.value)
 
 
 def test_gemini_client_rejects_malformed_structured_output_without_retry(monkeypatch):
@@ -372,10 +426,10 @@ def test_gemini_client_rejects_malformed_structured_output_without_retry(monkeyp
     calls = {"count": 0}
     def malformed(**_):
         calls["count"] += 1
-        return SimpleNamespace(text="{}", usage_metadata=None)
+        return SimpleNamespace(output_text="{}", usage=None)
     monkeypatch.setattr(gemini_client, "GEMINI_API_KEY", "test-only-key")
     monkeypatch.setattr(gemini_client, "GEMINI_MODEL", "test-model")
-    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(models=SimpleNamespace(generate_content=malformed)))
+    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(interactions=SimpleNamespace(create=malformed)))
     with pytest.raises(gemini_client.GeminiServiceError, match="did not match"):
         gemini_client.generate_structured("system", {"evidence_records": []}, InvestigatorOutput)
     assert calls["count"] == 1

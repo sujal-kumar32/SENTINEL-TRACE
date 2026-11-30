@@ -79,3 +79,34 @@ Audit performed 2026-11-30 against an isolated audit database. The regular local
 4. Hover each glowing Evidence, Integrity and Checkpoint node; confirm its tooltip appears. Click each node and confirm the FOCUS label and matching guided step update.
 5. Click the guided buttons: “Review preserved evidence” should open Cyber Black Box; “Check the cryptographic chain” should open Evidence Integrity; “Confirm device reporting” should open Device Monitor.
 6. On Incident Simulation, select Scenario B and click Start simulation. Confirm new synthetic events appear, then stop the device and confirm evidence remains.
+
+## Phase 2 final verification - 2026-11-30
+
+These results are newer than the Phase 1 audit entries above and describe the current Phase 2 implementation.
+
+- **Full backend suite:** `python -m pytest -q` - **45 passed**, with 2 FastAPI `on_event` deprecation warnings. Gemini was disabled in the test process to prevent outbound requests.
+- **Frontend production build:** `npm --prefix frontend run build` - **passed**. The existing bundle-size warning remains non-critical and was not optimized.
+- **Whitespace validation:** `git diff --check` - **passed**.
+- **Live API and vault:** backend health returned `healthy`; the original vault had 27 records, a valid HMAC checkpoint, and a verified SHA-256 chain with no violations.
+- **Verify Evidence UI:** clicked in the browser; it displayed that 27 records were checked and the chain and checkpoint were valid. The verification history is recorded without changing the evidence records.
+- **Sandbox UI:** tampering was detected as an altered record and a checkpoint mismatch. Restore Sandbox then refreshed the isolated copy to 27 records and returned `verified`; the original vault remained verified and unchanged.
+- **Investigation workflow:** the browser-generated Scenario B was investigated using deterministic claims and an evidence graph. Excluding the outbound-transfer evidence downgraded dependent claims; restoring it as an alternative returned the claim to its prior supported state.
+- **Interactive frontend:** browser checks confirmed React Flow node selection, zoom and pan; Three.js globe rendering, zoom, drag/rotation, hover labels and node selection; and all three guided workflow buttons.
+- **Live Gemini API diagnosis:** The key can list and access `gemini-3.8-flash`; Google says `gemini-2.5-flash` is no longer available to new users. The installed SDK 1.75.0 used a legacy Interactions request format, which Google rejected and explicitly required SDK 2.0+. The backend now uses SDK 2.x and the Interactions API, sends a JSON Schema response format, keeps Pydantic validation locally, and sets `store=false`. A synthetic-only request now reaches Google's quota handling but is blocked with HTTP 429: the free tier has reached its 20-request daily limit. No further live generation was made. A successful response requires quota reset or an account plan with available quota; the UI labels configuration as “Gemini configured,” not “Gemini available.”
+- **Dependency validation:** The backend suite passes with `google-genai` 2.34.0 and Pydantic 2.14.4. `pip check` reports an unrelated pre-existing environment conflict: installed Streamlit 1.67.0 requires Starlette >=0.46.0, while this backend's FastAPI 0.115.6 environment has Starlette 0.41.3.
+- **Historical local-data caveat:** during earlier verification, the prior 13-record local demo state unexpectedly reset to empty. Its cause was not established, and that exact dataset was not recovered. The current 27-record vault is verified; this historical issue is not a current hash-chain failure.
+
+Phase 2 deterministic investigation and integrity workflows are verified for demonstration. Live Gemini behavior and recovery of the earlier local dataset remain unverified; response eligibility remains simulation-only.
+
+## Phase 3 implementation verification
+
+- **Focused response/report tests:** `python -m pytest -q tests/test_phase3_response.py` - **13 passed**. Coverage includes read-only preview, explicit approval, simulated-only session revocation, repeated execution rejection, evidence loss and contradictions, stale/wrong/inactive targets, integrity failure at evaluation and execution recheck, synthetic-only sync, audit persistence, organisation reset isolation, report persistence and report API retrieval.
+- **Full backend suite:** `python -m pytest -q` - **58 passed**, with 2 existing FastAPI startup-event deprecation warnings.
+- **Frontend production build:** `npm --prefix frontend run build` - **passed** with the existing Vite chunk-size warning.
+- **Whitespace validation:** `git diff --check` - **passed**.
+- **API routes:** the restarted backend returned healthy with 27 records at startup; OpenAPI contained the organisation, response and report routes. The simulated organisation initialized with 11 sample entities.
+- **Browser workflow:** Reports generated, displayed and persisted a JSON report. Response Center revalidated a stale investigation, synced verified synthetic sessions, previewed a supported exact-session revocation, recorded the policy proposal, and completed explicit human-approved simulated revocation. Audit showed PROPOSED, APPROVED and EXECUTED; the virtual session and connection changed to `REVOKED_SIMULATION` and `CLOSED_SIMULATION`. No host or network actions were performed.
+- **Evidence vault:** During validation, an additional five-record synthetic Scenario B sequence appeared for `device-alpha` (14:35:43–14:37:43 UTC). I did not initiate scenario generation. The records were preserved; no reset or deletion was performed. The active vault now has **32 records**, with a verified chain, valid HMAC checkpoint and zero violations. The active checkpoint fingerprint differs from the pre-Phase-3 baseline because the chain advanced; the historic database-file fingerprint therefore also does not match.
+- **Gemini live baseline:** remains pending/unavailable because the current account quota is exhausted; no additional live request was made.
+
+The implemented simulation and report workflows passed the listed checks. The live Gemini baseline remains untested after quota exhaustion. Real-world containment remains intentionally unsupported.

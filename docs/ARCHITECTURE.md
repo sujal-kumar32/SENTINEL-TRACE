@@ -19,6 +19,13 @@ The HMAC-SHA256 checkpoint stores the chain sequence and latest event hash at th
 
 The deterministic engine does not require network access. The two agents may use the same underlying Gemini model and do not guarantee independent correctness.
 
+## Simulated response and reports
+The response router stores virtual devices, accounts, sessions, connections, response records and append-only lifecycle events in `response-simulation.db`, separate from the evidence vault. Synthetic scenario sessions can be synchronized only from a current investigation snapshot with verified integrity. Response evaluation independently rechecks snapshot freshness, current and snapshot integrity, both required deterministic claims, contradictions, required evidence states, identity correlation and the active virtual target.
+
+The only executable action is `REVOKE_SUSPICIOUS_SESSION`, and it requires a separate explicit human approval. Execution re-evaluates policy and changes only the matching virtual session and its simulated connections. Policy blocks and approvals are recorded in the response audit. Resetting the virtual organisation preserves both the original evidence vault and response history. No endpoint changes the host operating system, firewall, real accounts, processes or external services.
+
+Investigation reports are persisted snapshots containing evidence counts and IDs, integrity/staleness state, deterministic claims, recovery recommendations, response eligibility and response audit history. They explicitly describe synthetic-data and attribution limitations. The existing Gemini baseline evaluation may remain pending when quota is exhausted; pending results are not converted into scores.
+
 ## Stress-test isolation
 Exclusions, sandbox-derived integrity findings and explicit hypothetical contradictions are recorded only in an investigation's stress state. These operations never update the source evidence table. Cryptographic integrity status is obtained by verifying the existing sandbox database against the configured checkpoint. A simulated contradiction is clearly labelled as hypothetical and is not presented as collected evidence.
 

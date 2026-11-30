@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
-import {Activity,ShieldCheck,HardDrive,MonitorCog,FlaskConical,Bot,RadioTower,FileText,RefreshCw,AlertTriangle,CheckCircle2} from "lucide-react";
+import {Activity,ShieldCheck,HardDrive,MonitorCog,FlaskConical,Bot,RadioTower,FileText,RefreshCw,AlertTriangle,CheckCircle2,Download} from "lucide-react";
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {Background,Controls,MiniMap,ReactFlow} from "@xyflow/react";
@@ -189,9 +189,11 @@ function App(){
  else if(page==="Device Monitor") body=<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{devices.map(d=><div className="card p-5" key={d.device_id}><div className="flex justify-between"><h3>{d.device_name||d.device_id}</h3><Badge text={d.reporting_status} type={d.reporting_status==="Online"?"verified":"warning"}/></div><p className="mt-4 text-sm text-slate-400">Last heartbeat</p><p>{d.last_heartbeat||"Never"}</p><p className="mt-3 text-sm text-slate-400">Preserved events</p><p className="text-xl">{d.total_received_events||0}</p></div>)}</div>;
  else if(page==="Incident Simulation") body=<Simulation load={load}/>;
  else if(page==="AI Investigation") body=<InvestigationWorkspace onNavigate={setPage}/>;
- else body=<div className="card p-10 text-center"><Badge text="PLANNED FOR PHASE 2" type="warning"/><h2 className="mt-4 text-xl">{page}</h2><p className="mt-2 text-slate-400">This module is reserved for future AI investigation and response capabilities.</p></div>;
+ else if(page==="Response Center") body=<ResponseCenter onNavigate={setPage}/>;
+ else if(page==="Reports") body=<ReportsWorkspace onNavigate={setPage}/>;
+ else body=<div className="card p-10 text-center"><Badge text="PHASE 3" type="verified"/><h2 className="mt-4 text-xl">{page}</h2><p className="mt-2 text-slate-400">Simulated response and report workflows are enabled. No real-world containment is performed.</p></div>;
 
- return <div className="min-h-screen bg-[#07101f]"><aside className="fixed inset-y-0 left-0 w-60 border-r border-slate-800 bg-[#091525] p-4"><div className="mb-8 flex items-center gap-2 px-2"><ShieldCheck className="text-cyan-400"/><div><p className="font-bold text-slate-100">SENTINEL TRACE</p><p className="text-[10px] tracking-widest text-slate-500">CYBER BLACK BOX</p></div></div><nav className="space-y-1">{nav.map(([label,Icon,planned])=>{const active=page===label;return <button key={label} onClick={()=>setPage(label)} className={`nav-item ${active?"active":""}`}><Icon size={18}/><span>{label}</span>{planned&&<span className="ml-auto text-[9px] text-amber-400">P2</span>}</button>})}</nav></aside><main className="ml-60 p-6"><header className="mb-6 flex items-center justify-between"><div><p className="text-sm text-slate-500">NEXTGEN AI HACKATHON 2026</p><h1 className="text-2xl font-semibold">{page}</h1></div><button className="btn flex items-center gap-2" onClick={load}><RefreshCw size={16}/>Refresh</button></header>{loading&&!data?<div className="card p-8">Loading dashboard…</div>:body}</main></div>
+ return <div className="min-h-screen bg-[#07101f]"><aside className="fixed inset-y-0 left-0 w-60 border-r border-slate-800 bg-[#091525] p-4"><div className="mb-8 flex items-center gap-2 px-2"><ShieldCheck className="text-cyan-400"/><div><p className="font-bold text-slate-100">SENTINEL TRACE</p><p className="text-[10px] tracking-widest text-slate-500">CYBER BLACK BOX</p></div></div><nav className="space-y-1">{nav.map(([label,Icon,planned])=>{const active=page===label;return <button key={label} onClick={()=>setPage(label)} className={`nav-item ${active?"active":""}`}><Icon size={18}/><span>{label}</span>{planned&&<span className="ml-auto text-[9px] text-cyan-400">P3</span>}</button>})}</nav></aside><main className="ml-60 p-6"><header className="mb-6 flex items-center justify-between"><div><p className="text-sm text-slate-500">NEXTGEN AI HACKATHON 2026</p><h1 className="text-2xl font-semibold">{page}</h1></div><button className="btn flex items-center gap-2" onClick={load}><RefreshCw size={16}/>Refresh</button></header>{loading&&!data?<div className="card p-8">Loading dashboard…</div>:body}</main></div>
 }
 
 function EventTable({rows}){if(!rows.length)return <div className="p-8 text-center text-slate-400">No security evidence received yet.</div>;return <div className="table-wrap"><table><thead><tr><th>Event ID</th><th>Timestamp</th><th>Device</th><th>Event type</th><th>Severity</th><th>Evidence hash</th><th>Integrity</th></tr></thead><tbody>{rows.map(r=><tr key={r.event_id}><td className="font-mono text-xs">{r.event_id.slice(0,8)}…</td><td>{r.timestamp}</td><td>{r.device_id}</td><td>{r.event_type}</td><td><Badge text={r.severity} type={r.severity==="critical"||r.severity==="high"?"failed":r.severity==="medium"?"warning":"normal"}/></td><td className="font-mono text-xs">{r.event_hash?.slice(0,16)}…</td><td><Badge text={r.integrity_status||"unverified"} type={r.integrity_status==="integrity_failed"?"failed":"verified"}/></td></tr>)}</tbody></table></div>}
@@ -345,7 +347,7 @@ function InvestigationWorkspace({onNavigate}){
   <section className="card p-5">
    <div className="flex flex-wrap items-start justify-between gap-4">
     <div><p className="eyebrow">EVIDENCE SURVIVAL ENGINE</p><h2 className="mt-2 text-xl font-semibold">Investigate, challenge and revalidate evidence</h2><p className="mt-2 max-w-3xl text-sm text-slate-400">Claims are evaluated by deterministic evidence rules. Gemini proposals, when configured, remain separate and cannot override integrity or claim validation.</p></div>
-    <Badge text={aiStatus?.available?"Gemini available":"Deterministic-only"} type={aiStatus?.available?"verified":"warning"}/>
+    <Badge text={aiStatus?.available?"Gemini configured":"Deterministic-only"} type={aiStatus?.available?"normal":"warning"}/>
    </div>
    {aiStatus?.reason&&<p className="mt-3 text-sm text-amber-300">{aiStatus.reason}</p>}
    <div className="mt-4 flex flex-wrap items-end gap-3">
@@ -388,6 +390,231 @@ function InvestigationWorkspace({onNavigate}){
 
    <section className="card p-5"><h2 className="font-semibold">Alternative evidence source recommendations</h2><p className="mt-1 text-xs text-slate-400">Suggested sources only; SENTINEL TRACE has not accessed these systems or recovered their records.</p><div className="mt-3 grid gap-2 md:grid-cols-2">{investigation.recovery.map(source=><div className="rounded-lg border border-slate-700 p-3" key={source.source_type}><div className="flex justify-between gap-2"><strong className="text-sm">{source.label}</strong><Badge text={source.currently_available?"Available":"Not connected"} type={source.currently_available?"verified":"warning"}/></div><p className="mt-2 text-xs text-slate-400">May resolve: {source.could_resolve_requirements.join(", ")}</p><p className="mt-1 text-xs text-slate-500">Related claims: {source.relevant_claim_ids.join(", ")}</p></div>)}</div></section>
   </>}
+ </div>;
+}
+
+function ResponseCenter({onNavigate}){
+ const [investigations,setInvestigations]=useState([]);
+ const [investigationId,setInvestigationId]=useState("");
+ const [investigation,setInvestigation]=useState(null);
+ const [options,setOptions]=useState(null);
+ const [organisation,setOrganisation]=useState(null);
+ const [actionType,setActionType]=useState("REVOKE_SUSPICIOUS_SESSION");
+ const [targetId,setTargetId]=useState("");
+ const [preview,setPreview]=useState(null);
+ const [evaluation,setEvaluation]=useState(null);
+ const [audit,setAudit]=useState([]);
+ const [busy,setBusy]=useState("");
+ const [error,setError]=useState("");
+ const [message,setMessage]=useState("");
+
+ useEffect(()=>{
+  let active=true;
+  Promise.all([api.get("/api/investigations"),api.get("/api/organisation/state")])
+   .then(([list,org])=>{
+    if(!active)return;
+    setInvestigations(list.data.items);
+    setOrganisation(org.data);
+    if(list.data.items.length)setInvestigationId(list.data.items[0].investigation_id);
+   })
+   .catch(e=>{if(active)setError(e.response?.data?.detail||"Could not load response services.")});
+  return()=>{active=false};
+ },[]);
+
+ useEffect(()=>{
+  if(!investigationId)return;
+  let active=true;
+  setBusy("load");setError("");setPreview(null);setEvaluation(null);
+  Promise.all([
+   api.get(`/api/investigations/${investigationId}`),
+   api.get("/api/responses/options",{params:{investigation_id:investigationId}}),
+   api.get("/api/responses/audit",{params:{investigation_id:investigationId}})
+  ]).then(([detail,available,history])=>{
+   if(!active)return;
+   setInvestigation(detail.data);setOptions(available.data);setAudit(history.data.items);
+   const evidenceSessionId=responseEvidenceSession(detail.data);
+   setTargetId(available.data.targets.find(item=>item.entity_type==="session"&&item.entity_id===evidenceSessionId)?.entity_id||"");
+  }).catch(e=>{if(active)setError(e.response?.data?.detail||"Could not load the selected investigation response data.")})
+   .finally(()=>{if(active)setBusy("")});
+  return()=>{active=false};
+ },[investigationId]);
+
+ const targets=(options?.targets||[]).filter(item=>{
+  if(actionType==="REVOKE_SUSPICIOUS_SESSION")return item.entity_type==="session";
+  if(actionType==="RESTRICT_ACCOUNT")return item.entity_type==="account";
+  if(actionType==="ISOLATE_VIRTUAL_DEVICE")return item.entity_type==="device";
+  return true;
+ });
+ const refreshAudit=async()=>{
+  const [history,org]=await Promise.all([
+   api.get("/api/responses/audit",{params:{investigation_id:investigationId}}),
+   api.get("/api/organisation/state")
+  ]);
+  setAudit(history.data.items);setOrganisation(org.data);
+ };
+ const syncEvidence=async()=>{
+  if(!investigation)return;
+  setBusy("sync");setError("");setMessage("");
+  try{
+   const result=await api.post("/api/organisation/sync",{investigation_id:investigationId,evidence_version:investigation.evidence_version});
+   setOrganisation(result.data.organisation);
+   const available=await api.get("/api/responses/options",{params:{investigation_id:investigationId}});
+   setOptions(available.data);
+   const evidenceSessionId=responseEvidenceSession(investigation);
+   setTargetId(available.data.targets.find(item=>item.entity_type==="session"&&item.entity_id===evidenceSessionId)?.entity_id||"");
+   setMessage(`${result.data.synthetic_sessions_added_or_refreshed} synthetic session(s) synced into the virtual organisation.`);
+  }catch(e){setError(e.response?.data?.detail||e.message||"Synthetic evidence sync failed.")}
+  finally{setBusy("")}
+ };
+ const revalidate=async()=>{
+  if(!investigation)return;
+  setBusy("revalidate");setError("");setMessage("");
+  try{
+   await api.post(`/api/investigations/${investigationId}/revalidate`,{});
+   const [detail,available]=await Promise.all([
+    api.get(`/api/investigations/${investigationId}`),
+    api.get("/api/responses/options",{params:{investigation_id:investigationId}})
+   ]);
+   setInvestigation(detail.data);setOptions(available.data);setPreview(null);setEvaluation(null);
+   const evidenceSessionId=responseEvidenceSession(detail.data);
+   setTargetId(available.data.targets.find(item=>item.entity_type==="session"&&item.entity_id===evidenceSessionId)?.entity_id||"");
+   setMessage("Investigation evidence revalidated. Policy and eligibility will use the refreshed snapshot.");
+  }catch(e){setError(e.response?.data?.detail||e.message||"Investigation revalidation failed.")}
+  finally{setBusy("")}
+ };
+ const runPreview=async()=>{
+  if(!investigation||!actionType)return;
+  setBusy("preview");setError("");setMessage("");setEvaluation(null);
+  try{
+   const result=await api.post("/api/responses/preview",{investigation_id:investigationId,evidence_version:investigation.evidence_version,action_type:actionType,target_entity_id:targetId||null});
+   setPreview(result.data);
+  }catch(e){setError(e.response?.data?.detail||e.message||"Response preview failed.")}
+  finally{setBusy("")}
+ };
+ const recordDecision=async()=>{
+  if(!investigation)return;
+  setBusy("evaluate");setError("");setMessage("");
+  try{
+   const result=await api.post("/api/responses/evaluate",{investigation_id:investigationId,evidence_version:investigation.evidence_version,action_type:actionType,target_entity_id:targetId||null});
+   setEvaluation(result.data);
+   await refreshAudit();
+   setMessage("Policy decision recorded in the response audit.");
+  }catch(e){setError(e.response?.data?.detail||e.message||"Policy evaluation failed.")}
+  finally{setBusy("")}
+ };
+ const approveAndExecute=async()=>{
+  if(!evaluation)return;
+  setBusy("execute");setError("");setMessage("");
+  try{
+   const result=await api.post("/api/responses/execute",{response_id:evaluation.response_id,human_approved:true});
+   setEvaluation(result.data);
+   await refreshAudit();
+   setMessage(result.data.execution_result?.executed?"Human-approved virtual action executed and verified.":result.data.explanation);
+  }catch(e){setError(e.response?.data?.detail||e.message||"Simulated response was not executed.")}
+  finally{setBusy("")}
+ };
+ const resetOrganisation=async()=>{
+  if(!window.confirm("Reset only the virtual organisation? Evidence and response audit history will be preserved."))return;
+  setBusy("reset");setError("");setMessage("");
+  try{
+   const result=await api.post("/api/organisation/reset");
+   setOrganisation(result.data);setEvaluation(null);setPreview(null);
+   await refreshAudit();
+   setMessage("Virtual organisation reset. Evidence and response audit history were preserved.");
+  }catch(e){setError(e.response?.data?.detail||e.message||"Virtual organisation reset failed.")}
+  finally{setBusy("")}
+ };
+
+ const policyResult=preview||evaluation;
+ return <div className="space-y-5">
+  <section className="card p-5">
+   <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">SIMULATION ONLY · HUMAN APPROVAL REQUIRED</p><h2 className="mt-2 text-xl font-semibold">Evidence-gated response workflow</h2><p className="mt-2 max-w-3xl text-sm text-slate-400">Review a what-if preview, record the deterministic policy result, then explicitly approve an allowed action. No host, network, real account or external system is changed.</p></div><Badge text="Virtual organisation" type="verified"/></div>
+   <div className="mt-4 flex flex-wrap items-end gap-3">
+    {investigations.length>0?<label className="text-sm text-slate-300">Investigation<select className="mt-1 block max-w-xl" value={investigationId} onChange={e=>setInvestigationId(e.target.value)}>{investigations.map(item=><option key={item.investigation_id} value={item.investigation_id}>{item.scenario_id} · {item.investigation_id.slice(0,8)} · {item.created_at}</option>)}</select></label>:<button className="btn" onClick={()=>onNavigate("AI Investigation")}>Create an investigation</button>}
+    {investigation&&<><label className="text-sm text-slate-300">Action<select className="mt-1 block" value={actionType} onChange={e=>{setActionType(e.target.value);setPreview(null);setEvaluation(null)}}>{(options?.actions||[]).map(item=><option key={item.action_type} value={item.action_type}>{item.label}{item.execution_supported?" · executable in simulation":" · preview only"}</option>)}</select></label><label className="text-sm text-slate-300">Virtual target<select className="mt-1 block max-w-md" value={targetId} onChange={e=>{setTargetId(e.target.value);setPreview(null);setEvaluation(null)}}><option value="">Select a target</option>{targets.map(item=><option key={item.entity_id} value={item.entity_id}>{item.label} · {item.status}</option>)}</select></label>{investigation.stale&&<button className="btn" disabled={Boolean(busy)} onClick={revalidate}>{busy==="revalidate"?"Revalidating…":"Revalidate evidence"}</button>}<button className="btn" disabled={Boolean(busy)||investigation.stale} onClick={syncEvidence}>{busy==="sync"?"Syncing…":"Sync verified synthetic evidence"}</button><button className="btn" disabled={Boolean(busy)||!targetId||investigation.stale} onClick={runPreview}>{busy==="preview"?"Previewing…":"Preview impact"}</button></>}
+   </div>
+   {investigation?.stale&&<p className="mt-3 text-sm text-amber-300">This investigation is stale. Revalidate before syncing or requesting a response.</p>}
+   {message&&<p role="status" aria-live="polite" className="mt-3 text-sm text-emerald-300">{message}</p>}
+   {error&&<p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
+  </section>
+  {policyResult&&<section className="card p-5">
+   <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">{evaluation?"RECORDED POLICY DECISION":"WHAT-IF PREVIEW"}</p><h2 className="mt-1 text-lg font-semibold">{policyResult.action_type}</h2></div><Badge text={policyResult.decision} type={policyResult.decision==="HUMAN_APPROVAL_REQUIRED"?"warning":policyResult.decision==="APPROVED_FOR_SIMULATION"?"verified":"failed"}/></div>
+   <p className="mt-3 text-sm text-slate-300">{policyResult.explanation}</p>
+   {policyResult.blocking_conditions?.length>0&&<ul className="mt-3 list-disc pl-5 text-sm text-amber-300">{policyResult.blocking_conditions.map((item,index)=><li key={index}>{item}</li>)}</ul>}
+   <div className="mt-4 grid gap-3 md:grid-cols-3"><div className="rounded-lg border border-slate-700 p-3"><small className="text-slate-400">Affected sessions</small><p className="mt-1 text-sm">{policyResult.operational_impact?.affected_sessions?.join(", ")||"None"}</p></div><div className="rounded-lg border border-slate-700 p-3"><small className="text-slate-400">Affected virtual devices</small><p className="mt-1 text-sm">{policyResult.operational_impact?.affected_devices?.join(", ")||"None"}</p></div><div className="rounded-lg border border-slate-700 p-3"><small className="text-slate-400">Evidence IDs</small><p className="mt-1 break-all text-xs">{policyResult.evidence_ids?.join(", ")||"None"}</p></div></div>
+   <div className="mt-4 flex flex-wrap gap-2">{!evaluation&&<button className="btn" disabled={Boolean(busy)||preview?.decision==="INVALID_ACTION"} onClick={recordDecision}>{busy==="evaluate"?"Evaluating…":"Record policy decision"}</button>}{evaluation?.decision==="HUMAN_APPROVAL_REQUIRED"&&<button className="btn btn-amber" disabled={Boolean(busy)} onClick={approveAndExecute}>{busy==="execute"?"Executing in simulation…":"Approve & execute in simulation"}</button>}</div>
+   {evaluation?.decision==="HUMAN_APPROVAL_REQUIRED"&&<p className="mt-3 text-xs text-amber-300">The button above is the explicit human approval. Execution rechecks evidence integrity, freshness, target identity and policy before changing virtual state.</p>}
+  </section>}
+  <section className="grid gap-5 xl:grid-cols-2">
+   <div className="card p-5"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold">Simulated organisation</h2><p className="mt-1 text-xs text-slate-400">Isolated local state; never connected to production systems.</p></div><button className="btn text-xs" disabled={Boolean(busy)} onClick={resetOrganisation}>{busy==="reset"?"Resetting…":"Reset virtual state"}</button></div><div className="mt-4 max-h-96 space-y-2 overflow-auto">{(organisation?.entities||[]).map(entity=><div key={entity.entity_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 p-3"><div><strong className="text-sm">{entity.label}</strong><small className="block text-xs text-slate-500">{entity.entity_type} · {entity.username||entity.device_id||entity.session_id||entity.entity_id}</small></div><Badge text={entity.status} type={entity.status==="ACTIVE"||entity.status==="ONLINE"?"verified":"warning"}/></div>)}</div></div>
+   <div className="card p-5"><h2 className="font-semibold">Response audit trail</h2><p className="mt-1 text-xs text-slate-400">Append-only lifecycle events for proposals, policy blocks, approvals, execution and virtual resets.</p><div className="mt-4 max-h-96 space-y-3 overflow-auto">{audit.length?audit.map(item=><article key={item.response_id} className="rounded-lg border border-slate-800 p-3"><div className="flex flex-wrap justify-between gap-2"><strong className="text-sm">{item.action_type}</strong><Badge text={item.decision} type={item.executed_at?"verified":"warning"}/></div><small className="mt-1 block text-slate-500">{item.created_at} · {item.response_id}</small><ol className="mt-3 space-y-2 border-l border-slate-700 pl-3">{(item.events||[]).map((event,index)=><li key={`${event.event_type}-${index}`}><strong className="text-xs text-cyan-300">{event.event_type}</strong><p className="text-xs text-slate-400">{event.created_at} · {event.detail?.explanation||event.decision}</p></li>)}</ol></article>):<p className="text-sm text-slate-400">No response decisions have been recorded for this investigation.</p>}</div></div>
+  </section>
+ </div>;
+}
+
+function responseEvidenceSession(investigation){
+ const requiredClaimIds=new Set(["possible_account_compromise","possible_unauthorised_data_transfer"]);
+ const evidenceIds=new Set((investigation.claims||[])
+  .filter(claim=>requiredClaimIds.has(claim.claim_id)&&claim.status==="SUPPORTED")
+  .flatMap(claim=>claim.supporting_evidence_ids||[]));
+ const sessionIds=new Set(investigation.evidence_snapshot.events
+  .filter(event=>evidenceIds.has(event.event_id)&&event.state==="VERIFIED"&&event.session_id)
+  .map(event=>event.session_id));
+ return sessionIds.size===1?[...sessionIds][0]:"";
+}
+
+function ReportsWorkspace({onNavigate}){
+ const [investigations,setInvestigations]=useState([]);
+ const [investigationId,setInvestigationId]=useState("");
+ const [reports,setReports]=useState([]);
+ const [report,setReport]=useState(null);
+ const [busy,setBusy]=useState("");
+ const [error,setError]=useState("");
+ const [message,setMessage]=useState("");
+ useEffect(()=>{
+  let active=true;
+  Promise.all([api.get("/api/investigations"),api.get("/api/reports")])
+   .then(async([list,history])=>{
+    if(!active)return;
+    setInvestigations(list.data.items);setReports(history.data.items);
+    if(list.data.items.length)setInvestigationId(list.data.items[0].investigation_id);
+    if(history.data.items.length){
+     const latest=await api.get(`/api/reports/${history.data.items[0].report_id}`);
+     if(active)setReport(latest.data);
+    }
+   }).catch(e=>{if(active)setError(e.response?.data?.detail||"Could not load reports.")});
+  return()=>{active=false};
+ },[]);
+ const generate=async()=>{
+  if(!investigationId)return;
+  setBusy("generate");setError("");setMessage("");
+  try{
+   const created=await api.post("/api/reports",{investigation_id:investigationId});
+   const history=await api.get("/api/reports");
+   setReport(created.data);setReports(history.data.items);
+   setMessage("Report generated and saved from the selected investigation snapshot.");
+  }catch(e){setError(e.response?.data?.detail||e.message||"Report generation failed.")}
+  finally{setBusy("")}
+ };
+ const openReport=async(reportId)=>{
+  setBusy("open");setError("");
+  try{const response=await api.get(`/api/reports/${reportId}`);setReport(response.data)}
+  catch(e){setError(e.response?.data?.detail||e.message||"Could not load the selected report.")}
+  finally{setBusy("")}
+ };
+ const download=()=>{
+  if(!report)return;
+  const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob);const link=document.createElement("a");
+  link.href=url;link.download=`sentinel-report-${report.report_id}.json`;
+  document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+ };
+ return <div className="space-y-5">
+  <section className="card p-5"><p className="eyebrow">DETERMINISTIC INVESTIGATION REPORT</p><h2 className="mt-2 text-xl font-semibold">Evidence-grounded reporting</h2><p className="mt-2 max-w-3xl text-sm text-slate-400">Reports capture the saved snapshot, integrity status, deterministic claims, recommendations and response audit. Synthetic ground truth and unverified AI performance are not presented as real-world findings.</p><div className="mt-4 flex flex-wrap items-end gap-3">{investigations.length?<label className="text-sm text-slate-300">Investigation<select className="mt-1 block max-w-xl" value={investigationId} onChange={e=>setInvestigationId(e.target.value)}>{investigations.map(item=><option key={item.investigation_id} value={item.investigation_id}>{item.scenario_id} · {item.investigation_id.slice(0,8)} · {item.created_at}</option>)}</select></label>:<button className="btn" onClick={()=>onNavigate("AI Investigation")}>Create an investigation</button>}{investigationId&&<button className="btn" disabled={Boolean(busy)} onClick={generate}>{busy==="generate"?"Generating…":"Generate report"}</button>}{report&&<button className="btn flex items-center gap-2" onClick={download}><Download size={14}/>Download JSON</button>}</div>{message&&<p role="status" aria-live="polite" className="mt-3 text-sm text-emerald-300">{message}</p>}{error&&<p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}</section>
+  <div className="grid gap-5 xl:grid-cols-[.65fr_1.35fr]">
+   <section className="card p-5"><h2 className="font-semibold">Saved reports</h2><div className="mt-3 space-y-2">{reports.length?reports.map(item=><button key={item.report_id} className="w-full rounded-lg border border-slate-800 p-3 text-left hover:border-cyan-700" disabled={Boolean(busy)} onClick={()=>openReport(item.report_id)}><strong className="block text-sm">{item.investigation_id.slice(0,12)}…</strong><small className="text-slate-400">{item.created_at}</small></button>):<p className="text-sm text-slate-400">No reports saved yet.</p>}</div></section>
+   <section className="card p-5">{report?<><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">Report summary</h2><p className="mt-1 text-xs text-slate-400">Generated {report.generated_at} · {report.report_id}</p></div><div className="flex gap-2"><Badge text={report.evidence_integrity} type={report.evidence_integrity==="verified"?"verified":"failed"}/>{report.stale&&<Badge text="STALE" type="warning"/>}</div></div><div className="mt-4 grid gap-3 md:grid-cols-3"><Stat title="Evidence records" value={report.evidence_summary.total} icon={FileText}/><Stat title="Verified" value={report.evidence_summary.verified} icon={CheckCircle2} color="text-emerald-400"/><Stat title="Response records" value={report.response_audit.length} icon={RadioTower}/></div><h3 className="mt-5 font-medium">Deterministic claims</h3><div className="mt-2 space-y-2">{report.deterministic_claims.map(claim=><div key={claim.claim_id} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 p-3"><span className="text-sm">{claim.title}</span><Badge text={claim.status} type={claim.status==="SUPPORTED"?"verified":claim.status==="CONTESTED"||claim.status==="REFUTED"?"failed":"warning"}/></div>)}</div><h3 className="mt-5 font-medium">Limitations</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-400">{report.limitations.map((item,index)=><li key={index}>{item}</li>)}</ul></>:<p className="text-sm text-slate-400">Choose or generate a report to review its findings.</p>}</section>
+  </div>
  </div>;
 }
 

@@ -18,6 +18,8 @@ SENTINEL TRACE is a defensive investigation prototype for NEXTGEN AI Hackathon 2
 - Optional Gemini Investigator and Skeptic agents using structured, validated JSON
 - Evidence dependency graph, investigation snapshots and isolated stress testing
 - Recovery-source recommendations and a simulation-only response eligibility result
+- Isolated virtual organisation with evidence-gated response previews, approval and append-only audit events
+- Persisted investigation reports built from deterministic claims, verified evidence summaries and response history
 - Professional responsive dashboard with React Flow investigation graph
 
 ## Stack
@@ -50,7 +52,7 @@ Copy-Item backend\.env.example backend\.env
 
 Replace `SENTINEL_HMAC_SECRET` with a random value of at least 32 characters and `SENTINEL_INGESTION_TOKEN` with a random value of at least 16 characters in `backend\.env`. The backend fails closed if either is missing or too short. Do not expose the backend publicly.
 
-Gemini is optional. To enable it, configure `GEMINI_API_KEY` and `GEMINI_MODEL` in `backend\.env` using a model currently available to your Google Gen AI account. `GEMINI_TIMEOUT` and `GEMINI_MAX_OUTPUT_TOKENS` are bounded settings. Without credentials, deterministic investigation remains available and the UI explicitly reports deterministic-only mode. Non-synthetic records are not sent to Gemini unless `GEMINI_ALLOW_NON_SYNTHETIC=true` is deliberately enabled after reviewing data-handling requirements. Never place Gemini credentials in frontend files.
+Gemini is optional. To enable it, configure `GEMINI_API_KEY` and `GEMINI_MODEL` in `backend\.env` using a model currently available to your Google Gen AI account. The backend uses the Google Gen AI SDK Interactions API and sends requests without server-side storage. `GEMINI_TIMEOUT` and `GEMINI_MAX_OUTPUT_TOKENS` are bounded settings. Requests are subject to the account's model quota and rate limits. Without credentials, deterministic investigation remains available and the UI explicitly reports deterministic-only mode. Non-synthetic records are not sent to Gemini unless `GEMINI_ALLOW_NON_SYNTHETIC=true` is deliberately enabled after reviewing data-handling requirements. Never place Gemini credentials in frontend files.
 
 The original inconsistent demonstration vault is preserved under `backend\data\archive\2026-11-30\`. The current local `.env` points to a separate fresh demo vault at `backend\data\demo-vault.db` and its checkpoint; do not repoint the app to the archived files unless you are intentionally investigating them.
 
@@ -119,7 +121,15 @@ SHA-256 detects modification and chain inconsistencies in a later verification. 
 - Recovery sources are recommendations; no external system is queried.
 - Response eligibility only describes whether an action may be simulated. No real remediation is executed.
 
+## Phase 3 response safety
+- The Response Center works only against a separate local virtual-organisation database.
+- Session revocation requires fresh, integrity-verified synthetic evidence supporting both required deterministic claims, an exact matching active virtual session, and explicit human approval.
+- Only `REVOKE_SUSPICIOUS_SESSION` can change virtual state. Other response options are previews only.
+- Evidence loss, contradictory claims, stale investigations, integrity failures and target mismatches block execution. The original evidence vault is not modified by response actions or organisation reset.
+- Reports preserve the investigation snapshot status and limitations; they do not imply real-world attribution or remediation.
+- Gemini quota exhaustion leaves any live Gemini-only baseline marked pending/unavailable. No scores are fabricated.
+
 See [docs/EVIDENCE_SURVIVAL_ENGINE.md](docs/EVIDENCE_SURVIVAL_ENGINE.md) for rule semantics and limitations.
 
 ## Next phase
-Phase 3 may add human-approved, policy-controlled response workflows. Real-world remediation and unrestricted automatic execution are intentionally out of scope.
+Phase 3 implementation is in progress. Real-world remediation, external account changes, firewall changes, process termination and unrestricted automatic execution are intentionally out of scope.

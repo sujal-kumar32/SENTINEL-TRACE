@@ -13,10 +13,13 @@ from .services.integrity import verify, create_checkpoint, utc_now
 from .services.scenarios import SCENARIOS, generate_scenario_events
 from .services.sqlite_backup import backup_database
 from .routes.investigations import router as investigation_router
+from .routes.responses import router as response_router
+from .services.response_store import sync_synthetic_sessions
 
 app = FastAPI(title="SENTINEL TRACE API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.include_router(investigation_router)
+app.include_router(response_router)
 
 simulation_state = {"running": False, "scenario_id":"A", "device_id":"device-alpha", "thread":None}
 
@@ -153,6 +156,7 @@ def start(req:SimulationRequest):
         raise HTTPException(status_code=422,detail="Unknown synthetic scenario")
     generated=generate_scenario_events(req.scenario_id,req.device_id)
     stored=[ingest(event) for event in generated]
+    sync_synthetic_sessions(generated)
     simulation_state.update(running=True,scenario_id=req.scenario_id,device_id=req.device_id)
     return {"status":"started","scenario_id":req.scenario_id,"device_id":req.device_id,"events_created":sum(not item["duplicate"] for item in stored)}
 
