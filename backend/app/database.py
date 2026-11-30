@@ -49,6 +49,27 @@ def init_db(db_path: Path | None = None):
       violations TEXT NOT NULL,
       chain_length INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS investigations (
+      investigation_id TEXT PRIMARY KEY,
+      scenario_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      evidence_version TEXT NOT NULL,
+      snapshot_json TEXT NOT NULL,
+      investigator_json TEXT,
+      skeptic_json TEXT,
+      claims_json TEXT NOT NULL,
+      graph_json TEXT NOT NULL,
+      recovery_json TEXT NOT NULL,
+      response_eligibility_json TEXT NOT NULL,
+      ai_status TEXT NOT NULL,
+      ai_metadata_json TEXT NOT NULL DEFAULT '{}',
+      stress_state_json TEXT NOT NULL
+    );
     """)
+    investigation_columns = {
+        row["name"] for row in con.execute("PRAGMA table_info(investigations)").fetchall()
+    }
+    if "ai_metadata_json" not in investigation_columns:
+        con.execute("ALTER TABLE investigations ADD COLUMN ai_metadata_json TEXT NOT NULL DEFAULT '{}'")
     con.commit()
     con.close()

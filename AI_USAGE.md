@@ -1,23 +1,26 @@
 # AI Usage
 
 ## Tools
-- GitHub Copilot/Copilot CLI was used to create and validate the Phase 1 implementation.
+- GitHub Copilot/Copilot CLI was used to implement and validate the Phase 1 and Phase 2 code changes.
 
 ## Actual development tasks
 - Created the FastAPI, SQLite, integrity and simulation backend structure
 - Created the React and Tailwind dashboard
 - Created the standalone synthetic event generator
 - Created test, architecture and setup documentation
+- Implemented deterministic claim templates, evidence revalidation, graph serialization, stress-test isolation and response eligibility scaffolding
+- Added structured Gemini Investigator/Skeptic integrations, privacy gating, schema/reference validation and deterministic-only mode
+- Added investigation APIs, React Flow workspace, comparative evaluation harness and focused tests
+- Updated setup, architecture, API, test and Evidence Survival Engine documentation
 
 ## External libraries
 - FastAPI, Uvicorn, Pydantic, python-dotenv, requests, Pytest
-- React, Vite, Tailwind CSS, Lucide React, Axios, Three.js
+- React, Vite, Tailwind CSS, Lucide React, Axios, Three.js, React Flow
+- NetworkX and Google Gen AI SDK
 
 ## Verification status
-- Backend Pytest: 18 passed during the 2026-11-30 Phase 1 acceptance audit.
-- Frontend Vite production build: passed during the 2026-11-30 audit; a non-blocking bundle-size warning remains.
-- Follow-up archive and fresh-vault setup: legacy database/checkpoint plus WAL/SHM sidecars were copied with matching SHA-256 checksums; new random local secrets were generated without printing them.
-- Fresh vault initialized with a valid empty checkpoint; Scenario B ingested 5 synthetic events; the same records and valid integrity status persisted after backend restart.
-- Final Pytest run: 18 passed, 2 FastAPI deprecation warnings.
-- Final frontend production build: passed; bundle-size warning left unchanged by request.
-- Browser verification from the prior audit confirmed WebGL2 rendering/rotation and a guided navigation button. Follow-up zoom, node hover/click, and all guided buttons remain pending manual verification; exact steps are in `TEST_RESULTS.md`.
+- The Phase 1 acceptance results remain historical; current combined tests and frontend build are recorded in `TEST_RESULTS.md`.
+- Gemini calls have been exercised with mocked SDK responses only. A live Gemini request was not made unless explicitly recorded in the current test results.
+- The new AI integration is optional; deterministic findings remain functional without Gemini credentials.
+- Browser verification of the new React Flow investigation workflow is recorded separately from build/API tests and must not be inferred from them.
+- Gemini output is not treated as ground truth. The Investigator and Skeptic may use the same underlying model and are not guaranteed to be independently correct.

@@ -44,3 +44,6 @@ class EventOut(BaseModel):
 class SimulationRequest(BaseModel):
     scenario_id: str = "A"
     device_id: str = "device-alpha"
+
+class DemoTamperRequest(BaseModel):
+    event_id: str = Field(min_length=1, max_length=128)

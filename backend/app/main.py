@@ -7,14 +7,16 @@ from fastapi.responses import JSONResponse
 
 from .config import CORS_ORIGINS, DB_PATH, CHECKPOINT_PATH, INGESTION_TOKEN, validate_security_settings
 from .database import init_db, connect
-from .schemas import EventCreate, SimulationRequest
+from .schemas import DemoTamperRequest, EventCreate, SimulationRequest
 from .services.evidence_vault import ingest
 from .services.integrity import verify, create_checkpoint, utc_now
 from .services.scenarios import SCENARIOS, generate_scenario_events
 from .services.sqlite_backup import backup_database
+from .routes.investigations import router as investigation_router
 
 app = FastAPI(title="SENTINEL TRACE API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.include_router(investigation_router)
 
 simulation_state = {"running": False, "scenario_id":"A", "device_id":"device-alpha", "thread":None}
 
@@ -176,15 +178,44 @@ def reset():
 
 sandbox_db=DB_PATH.parent/"sandbox-evidence.db"
 
+def _refresh_sandbox_copy():
+    for path in (sandbox_db, Path(f"{sandbox_db}-wal"), Path(f"{sandbox_db}-shm")):
+        path.unlink(missing_ok=True)
+    backup_database(sandbox_db)
+
 @app.post("/api/demo/tamper")
-def demo_tamper():
+def demo_tamper(request: DemoTamperRequest | None = None):
+    sandbox_refreshed=False
     if not sandbox_db.exists():
         backup_database(sandbox_db)
-    con=connect(sandbox_db); row=con.execute("SELECT * FROM evidence LIMIT 1").fetchone()
+    con=connect(sandbox_db)
+    row=con.execute(
+        "SELECT * FROM evidence WHERE event_id=?" if request else "SELECT * FROM evidence LIMIT 1",
+        (request.event_id,) if request else (),
+    ).fetchone()
+    if request and not row:
+        con.close()
+        original=connect(DB_PATH)
+        source_row=original.execute("SELECT 1 FROM evidence WHERE event_id=?", (request.event_id,)).fetchone()
+        original.close()
+        if not source_row:
+            raise HTTPException(status_code=404, detail="Evidence record not found in the original vault")
+        _refresh_sandbox_copy()
+        sandbox_refreshed=True
+        con=connect(sandbox_db)
+        row=con.execute("SELECT * FROM evidence WHERE event_id=?", (request.event_id,)).fetchone()
+        if not row:
+            con.close()
+            raise HTTPException(status_code=404, detail="Evidence record could not be copied to the sandbox")
     if not row: con.close(); return {"status":"no_evidence","detail":"Reset or ingest evidence first"}
     con.execute("UPDATE evidence SET description=? WHERE event_id=?",("SANDBOX MODIFIED DESCRIPTION",row["event_id"]))
     con.commit(); con.close()
-    return {"status":"tampered","isolated_copy":str(sandbox_db.name),"event_id":row["event_id"]}
+    return {
+        "status":"tampered",
+        "isolated_copy":str(sandbox_db.name),
+        "event_id":row["event_id"],
+        "sandbox_refreshed":sandbox_refreshed,
+    }
 
 @app.post("/api/demo/remove-evidence")
 def demo_remove():
@@ -199,9 +230,7 @@ def demo_remove():
 def demo_restore():
     if not DB_PATH.exists():
         raise HTTPException(status_code=404, detail="Original evidence vault is unavailable")
-    for path in (sandbox_db, Path(f"{sandbox_db}-wal"), Path(f"{sandbox_db}-shm")):
-        path.unlink(missing_ok=True)
-    backup_database(sandbox_db)
+    _refresh_sandbox_copy()
     return {"status":"restored","original_vault_unchanged":True,"sandbox_database":sandbox_db.name}
 
 @app.post("/api/demo/verify")

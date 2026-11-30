@@ -4,9 +4,9 @@
 
 Tagline: **Even when the system falls, the truth survives.**
 
-SENTINEL TRACE is a Phase 1 hackathon prototype for NEXTGEN AI Hackathon 2026. It demonstrates a separate synthetic evidence vault, SHA-256 hash chaining, HMAC-authenticated checkpoints, simulated device monitoring and an operational React dashboard.
+SENTINEL TRACE is a defensive investigation prototype for NEXTGEN AI Hackathon 2026. It preserves synthetic security evidence, verifies integrity, and re-evaluates investigation claims when evidence is missing, excluded or changed in an isolated sandbox.
 
-## Phase 1 functionality
+## Implemented functionality
 - Synthetic cybersecurity event generator with scenarios A, B and C
 - FastAPI event ingestion with validation, duplicate rejection and sequence metadata
 - Independent SQLite evidence vault
@@ -14,12 +14,16 @@ SENTINEL TRACE is a Phase 1 hackathon prototype for NEXTGEN AI Hackathon 2026. I
 - HMAC-SHA256 checkpoint stored separately from the evidence database
 - Isolated tamper and removal demonstrations
 - Online, not-reporting and unknown simulated device states
-- Professional responsive dashboard
+- Deterministic Evidence Survival Engine with explicit AND/OR evidence requirements
+- Optional Gemini Investigator and Skeptic agents using structured, validated JSON
+- Evidence dependency graph, investigation snapshots and isolated stress testing
+- Recovery-source recommendations and a simulation-only response eligibility result
+- Professional responsive dashboard with React Flow investigation graph
 
 ## Stack
-- React, Vite, JavaScript, Tailwind CSS, Lucide React, Axios
+- React, Vite, JavaScript, Tailwind CSS, Lucide React, Axios, Three.js, React Flow
 - Python 3.13, FastAPI, Uvicorn, Pydantic, SQLite
-- hashlib, hmac, python-dotenv, requests
+- hashlib, hmac, python-dotenv, requests, NetworkX, Google Gen AI SDK
 - Pytest
 
 ## Repository structure
@@ -45,6 +49,8 @@ Copy-Item backend\.env.example backend\.env
 ```
 
 Replace `SENTINEL_HMAC_SECRET` with a random value of at least 32 characters and `SENTINEL_INGESTION_TOKEN` with a random value of at least 16 characters in `backend\.env`. The backend fails closed if either is missing or too short. Do not expose the backend publicly.
+
+Gemini is optional. To enable it, configure `GEMINI_API_KEY` and `GEMINI_MODEL` in `backend\.env` using a model currently available to your Google Gen AI account. `GEMINI_TIMEOUT` and `GEMINI_MAX_OUTPUT_TOKENS` are bounded settings. Without credentials, deterministic investigation remains available and the UI explicitly reports deterministic-only mode. Non-synthetic records are not sent to Gemini unless `GEMINI_ALLOW_NON_SYNTHETIC=true` is deliberately enabled after reviewing data-handling requirements. Never place Gemini credentials in frontend files.
 
 The original inconsistent demonstration vault is preserved under `backend\data\archive\2026-11-30\`. The current local `.env` points to a separate fresh demo vault at `backend\data\demo-vault.db` and its checkpoint; do not repoint the app to the archived files unless you are intentionally investigating them.
 
@@ -106,6 +112,14 @@ Record executed outcomes in `TEST_RESULTS.md`; do not infer that a test passed u
 ## Integrity and limitations
 SHA-256 detects modification and chain inconsistencies in a later verification. The HMAC checkpoint authenticates the stored checkpoint with a secret. This prototype checkpoint stored on the same server is not independent protection against complete server compromise. Hashing does not establish that an event is true or prevent direct database modification.
 
-## Planned phases
-- Phase 2: Gemini investigators, evidence survival engine, dependency graph and stress testing
-- Phase 3: policy-controlled response workflows and extended reporting
+## Phase 2 safety notes
+- AI summaries are proposals; deterministic rules and evidence integrity remain authoritative.
+- Gemini receives only verified evidence fields, not hashes, checkpoint keys, ingestion tokens, environment contents or scenario ground truth.
+- Stress-test exclusions and simulated contradictions are stored in investigation snapshots, not the original evidence chain.
+- Recovery sources are recommendations; no external system is queried.
+- Response eligibility only describes whether an action may be simulated. No real remediation is executed.
+
+See [docs/EVIDENCE_SURVIVAL_ENGINE.md](docs/EVIDENCE_SURVIVAL_ENGINE.md) for rule semantics and limitations.
+
+## Next phase
+Phase 3 may add human-approved, policy-controlled response workflows. Real-world remediation and unrestricted automatic execution are intentionally out of scope.
