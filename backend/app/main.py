@@ -10,14 +10,13 @@ from fastapi.responses import JSONResponse, FileResponse
 from filelock import Timeout as VaultLockTimeout
 from starlette.datastructures import Headers
 
+from .agents.ai_provider import ai_status as get_ai_status
 from .config import (
-    AI_PROVIDER,
     CORS_ORIGINS,
     DEMO_MODE_ENABLED,
     ENROLMENT_ATTEMPT_WINDOW_MINUTES,
     APP_ENV,
     MAX_EVENT_REQUEST_BYTES,
-    OPENCODE_MODEL,
     validate_security_settings,
 )
 from .database import connect
@@ -147,6 +146,7 @@ def health():
 @app.get("/api/capabilities")
 def capabilities():
     demo_available = DEMO_MODE_ENABLED and APP_ENV != "production"
+    ai = get_ai_status()
     return {
         "demo_mode": {
             "available": demo_available,
@@ -157,8 +157,8 @@ def capabilities():
             ),
         },
         "ai": {
-            "provider": AI_PROVIDER,
-            "model": OPENCODE_MODEL,
+            "provider": ai["provider"],
+            "model": ai["model"],
         },
         "collector_download": True,
     }

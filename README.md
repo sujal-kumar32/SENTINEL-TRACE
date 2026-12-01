@@ -15,7 +15,7 @@ SENTINEL TRACE is a defensive investigation prototype for NEXTGEN AI Hackathon 2
 - Isolated tamper and removal demonstrations
 - Online, not-reporting and unknown simulated device states
 - Deterministic Evidence Survival Engine with explicit AND/OR evidence requirements
-- Optional OpenCode Investigator and Skeptic agents using structured, validated JSON
+- Optional Anthropic Claude or OpenCode Investigator and Skeptic agents using validated JSON
 - Evidence dependency graph, investigation snapshots and isolated stress testing
 - Recovery-source recommendations and a simulation-only response eligibility result
 - Isolated virtual organisation with evidence-gated response previews, approval and append-only audit events
@@ -53,7 +53,7 @@ if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env
 
 Replace `SENTINEL_HMAC_SECRET` with a random value of at least 32 characters in `backend\.env`. The backend fails closed if it is missing or too short. For local demonstrations only, explicitly set `SENTINEL_DEMO_MODE=true`; keep it `false` in production. Production deployments must also set `SENTINEL_ENV=production` and `SENTINEL_AUTH_COOKIE_SECURE=true`, and use HTTPS. Do not expose this prototype publicly.
 
-OpenCode AI is optional. Configure `OPENCODE_API_KEY`, `OPENCODE_MODEL` and `OPENCODE_BASE_URL` in `backend\.env` using an explicitly authorised application inference key. The default Chat Completions base is `https://opencode.ai/inference/openai/v1`. Free-model restrictions and account entitlements are provider-dependent; this application does not spoof clients or bypass restrictions. Without a key, deterministic investigation remains available. Live evidence is not sent externally unless `AI_ALLOW_NON_SYNTHETIC=true` is deliberately enabled after privacy review. Never place OpenCode credentials in frontend files.
+AI inference is optional. OpenCode remains the default provider. To use Claude, set `AI_PROVIDER=anthropic`, then configure `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` in `backend\.env`; the default API base is `https://api.anthropic.com`. A Claude Max subscription is separate from Anthropic API billing; use an API key from the Anthropic Console. Without a configured provider, deterministic investigation remains available. Live evidence is not sent externally unless `AI_ALLOW_NON_SYNTHETIC=true` is deliberately enabled after privacy review. Keep all provider keys in the backend environment, never in frontend files or source control.
 
 The original inconsistent demonstration vault is preserved under `backend\data\archive\2026-11-30\`. Authenticated APIs use `SENTINEL_PLATFORM_DB_PATH` and `SENTINEL_TENANT_DATA_ROOT`. Legacy `SENTINEL_DB_PATH` and `SENTINEL_CHECKPOINT_PATH` are not the live stores for newly registered organisations.
 
@@ -132,7 +132,7 @@ SHA-256 detects modification and chain inconsistencies in a later verification. 
 
 ## Phase 2 safety notes
 - AI summaries are proposals; deterministic rules and evidence integrity remain authoritative.
-- OpenCode receives only verified, redacted evidence fields, not hashes, checkpoint keys, ingestion tokens, environment contents or scenario ground truth.
+- The configured AI provider receives only verified, redacted evidence fields, not hashes, checkpoint keys, ingestion tokens, environment contents or scenario ground truth.
 - Stress-test exclusions and simulated contradictions are stored in investigation snapshots, not the original evidence chain.
 - Recovery sources are recommendations; no external system is queried.
 - Response eligibility only describes whether an action may be simulated. No real remediation is executed.
@@ -143,11 +143,11 @@ SHA-256 detects modification and chain inconsistencies in a later verification. 
 - Only `REVOKE_SUSPICIOUS_SESSION` can change virtual state. Other response options are previews only.
 - Evidence loss, contradictory claims, stale investigations, integrity failures and target mismatches block execution. The original evidence vault is not modified by response actions or organisation reset.
 - Reports preserve the investigation snapshot status and limitations; they do not imply real-world attribution or remediation.
-- OpenCode authentication or quota failures leave the deterministic investigation active. No AI results are fabricated.
+- AI provider authentication or quota failures leave the deterministic investigation active. No AI results are fabricated.
 
 See [docs/EVIDENCE_SURVIVAL_ENGINE.md](docs/EVIDENCE_SURVIVAL_ENGINE.md) for rule semantics and limitations.
 
 ## Security status
-The Stage 2 gate passed 88 backend tests. Stage 3 passed 104, including checkpoint recovery; the full current suite passed **115**. The frontend production build and isolated Chrome enrolment workflow passed. Live OpenCode generation was **NOT TESTED** in these runs. See [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) and [TEST_RESULTS.md](TEST_RESULTS.md) for verification scope.
+The Stage 2 gate passed 88 backend tests. Stage 3 passed 104, including checkpoint recovery; the current backend suite passes **128** tests. The frontend production build and isolated Chrome enrolment workflow passed. Anthropic integration is covered by mocked API tests; no live Claude API request has been made. See [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) and [TEST_RESULTS.md](TEST_RESULTS.md) for verification scope.
 
 The multi-tenant foundation is implemented and covered by automated direct-API tests. Local browser checks used two organisations and both account roles. Production deployment readiness remains unverified; see [TEST_RESULTS.md](TEST_RESULTS.md) and [docs/SECURITY.md](docs/SECURITY.md). Real-world remediation, external account changes, firewall changes, process termination and unrestricted automatic execution remain intentionally out of scope.

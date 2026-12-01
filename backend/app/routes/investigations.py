@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from ..agents.opencode_client import ai_status as get_ai_status
+from ..agents.ai_provider import ai_status as get_ai_status
 from ..investigation_schemas import (
     BaselineEvaluationRequest,
     EvidenceSelectionRequest,

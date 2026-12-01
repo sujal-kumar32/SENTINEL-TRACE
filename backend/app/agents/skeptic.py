@@ -1,5 +1,5 @@
 from ..investigation_schemas import SkepticOutput
-from .opencode_client import generate_structured
+from .ai_provider import generate_structured
 from .prompts import SKEPTIC_INSTRUCTIONS
 
 

@@ -1,9 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os
+
+collector_path = os.path.join(SPECPATH, "collector")
 
 a = Analysis(
     ['collector/main.py'],
-    pathex=[],
+    pathex=[collector_path],
     binaries=[],
     datas=[],
     hiddenimports=['psutil', 'keyring'],

@@ -87,26 +87,31 @@ Use the returned interval. Registration starts at `Unknown`; a recent server-rec
 
 ### 3. Submit a security event
 
-`POST /api/events` with the same `X-Device-Credential`. The following is a complete minimal example for the future Windows collector:
+`POST /api/events` with the same `X-Device-Credential`. The following is a complete minimal example of a Windows System Error/Critical event:
 
 ```json
 {
   "event_id": "<stable UUID for this event>",
   "scenario_id": "live",
   "device_id": "<assigned UUID>",
-  "source_id": "windows-security",
+  "source_id": "windows-system",
   "source_type": "windows_endpoint",
   "source_sequence": 1,
   "timestamp": "2026-12-01T12:00:05Z",
-  "event_type": "successful_login",
-  "severity": "low",
-  "description": "Interactive sign-in succeeded"
+  "event_type": "system_error_event",
+  "severity": "high",
+  "description": "Windows System error event 41",
+  "metadata": {
+    "record_id": 121,
+    "windows_event_id": 41,
+    "provider": "Disk"
+  }
 }
 ```
 
 Replace the placeholders before transmission. `event_id`, `device_id`, `source_id` are 1–128 characters in `[A-Za-z0-9._:-]`. `source_sequence` is a nonnegative signed 64-bit integer; keep a durable, increasing-by-one sequence per device/source and deliver events in order. Timestamps must include a timezone (year 2000–2100). `description` is required (1–2,000 characters). `severity`: `low`, `medium`, `high`, `critical`. Optional: `username` and `session_id` (≤128), `source_ip` (≤64), `metadata` (JSON object, default `{}`) and `synthetic` (must be false, default false). Windows collectors use `scenario_id: "live"` and `source_type: "windows_endpoint"`.
 
-Only transmit categories authorised by the organisation's monitoring policy. The API accepts these event types:
+The Windows collector reports up to five recent System Error/Critical events on its first poll, then up to 25 new records per heartbeat interval. It sends event ID, provider, timestamp and severity, not the full event message or username. Only transmit categories authorised by the organisation's monitoring policy. The API accepts these event types:
 
 | Category | `event_type` values |
 |---|---|
@@ -117,7 +122,7 @@ Only transmit categories authorised by the organisation's monitoring policy. The
 | Network summaries | `network_connection`, `dns_query`, `approved_vpn_activity`, `unusual_outbound_data_transfer` |
 | System health | `system_error_event` |
 
-Report security event summaries only. Do not submit file contents, keystrokes, screenshots, passwords, tokens or unrelated personal data. The default request limit for enrolment, heartbeat and event submission is 65,536 bytes. Event metadata limits: 16,384 UTF-8 JSON bytes, depth 5, at most 50 keys per object/200 total, arrays up to 100 entries, keys ≤64 and string values ≤2,000 characters. Credential-like metadata keys are rejected. The future collector must minimise values before sending; validation does not guarantee that text is free of personal data.
+Report security event summaries only. Do not submit file contents, keystrokes, screenshots, passwords, tokens or unrelated personal data. The default request limit for enrolment, heartbeat and event submission is 65,536 bytes. Event metadata limits: 16,384 UTF-8 JSON bytes, depth 5, at most 50 keys per object/200 total, arrays up to 100 entries, keys ≤64 and string values ≤2,000 characters. Credential-like metadata keys are rejected. Collectors must minimise values before sending; validation does not guarantee that text is free of personal data.
 
 `201 Created` returns `{ "duplicate": false, "event_id": "...", "chain_sequence": 1, "event_hash": "<SHA-256>", "provenance": "live_device" }`. Heartbeats and events share the default limit of 600 submissions per device per minute per server process.
 
@@ -205,4 +210,4 @@ All session-authenticated mutations use CSRF protection. No client-supplied orga
 
 Response execution accepts only `REVOKE_SUSPICIOUS_SESSION`. The request must include `human_approved: true`; execution rechecks investigation freshness, evidence integrity, deterministic claim support, contradictions and exact virtual target. It changes virtual state only. No real remote containment is implemented.
 
-OpenCode configuration/status responses do not disclose keys. Non-synthetic evidence is not sent externally by default. AI output remains a proposal and does not override deterministic evidence validation.
+AI provider configuration/status responses do not disclose keys. Non-synthetic evidence is not sent externally by default. AI output remains a proposal and does not override deterministic evidence validation.

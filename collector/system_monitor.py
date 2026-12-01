@@ -1,6 +1,6 @@
+import json
 import os
 import platform
-import shutil
 import uuid
 from datetime import datetime, timezone
 
@@ -51,42 +51,98 @@ def heartbeat_event(device_id, source_sequence):
     }
 
 
-def allowed_windows_events(device_id, source_sequence):
+def allowed_windows_events(device_id, source_sequence, last_record_id=None):
+    if platform.system() != "Windows":
+        return [], last_record_id
+
+    import subprocess
+
+    last_id = -1 if last_record_id is None else int(last_record_id)
+    command = f"""
+$lastRecordId = {last_id}
+$latest = Get-WinEvent -LogName System -MaxEvents 1 -ErrorAction SilentlyContinue
+$currentRecordId = if ($latest) {{ [long]$latest.RecordId }} else {{ [long]0 }}
+$events = @()
+if ($lastRecordId -lt 0) {{
+    $events = @(Get-WinEvent -FilterHashtable @{{LogName='System'; Level=1,2}} `
+        -MaxEvents 5 -ErrorAction SilentlyContinue |
+        Sort-Object RecordId |
+        Select-Object -First 5 `
+            @{{Name='record_id';Expression={{[long]$_.RecordId}}}},
+            @{{Name='event_id';Expression={{[int]$_.Id}}}},
+            @{{Name='source';Expression={{[string]$_.ProviderName}}}},
+            @{{Name='timestamp';Expression={{$_.TimeCreated.ToUniversalTime().ToString('o')}}}},
+            @{{Name='level';Expression={{[int]$_.Level}}}})
+    $cursor = $currentRecordId
+}} elseif ($currentRecordId -lt $lastRecordId) {{
+    $cursor = $currentRecordId
+}} else {{
+    $filter = "*[System[(Level=1 or Level=2) and (EventRecordID > $lastRecordId)]]"
+    $events = @(Get-WinEvent -LogName System -FilterXPath $filter -ErrorAction SilentlyContinue |
+        Sort-Object RecordId |
+        Select-Object -First 25 `
+            @{{Name='record_id';Expression={{[long]$_.RecordId}}}},
+            @{{Name='event_id';Expression={{[int]$_.Id}}}},
+            @{{Name='source';Expression={{[string]$_.ProviderName}}}},
+            @{{Name='timestamp';Expression={{$_.TimeCreated.ToUniversalTime().ToString('o')}}}},
+            @{{Name='level';Expression={{[int]$_.Level}}}})
+    if ($events.Count -eq 25) {{
+        $cursor = [long]$events[-1].record_id
+    }} else {{
+        $cursor = $currentRecordId
+    }}
+}}
+[pscustomobject]@{{cursor=$cursor; events=@($events)}} | ConvertTo-Json -Compress -Depth 4
+"""
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(
+            f"Could not query the Windows System event log ({type(exc).__name__})."
+        ) from exc
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Windows System event log query failed (exit code {result.returncode})."
+        )
+    try:
+        response = json.loads(result.stdout)
+        cursor = int(response["cursor"])
+        records = response.get("events") or []
+        if isinstance(records, dict):
+            records = [records]
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError("Windows System event log returned invalid data.") from exc
+
     events = []
-    if platform.system() == "Windows":
-        try:
-            import subprocess
-            output = subprocess.run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-Command",
-                    "Get-EventLog -LogName System -Newest 5 -EntryType Error,Critical "
-                    "| Select-Object TimeGenerated,EventID,Source | ConvertTo-Json -Compress",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            if output.stdout.strip():
-                events.append({
-                    "event_id": str(uuid.uuid4()),
-                    "scenario_id": "live",
-                    "device_id": device_id,
-                    "source_id": f"{device_id}-windows-system",
-                    "source_type": "windows_endpoint",
-                    "source_sequence": source_sequence,
-                    "timestamp": utc_now(),
-                    "event_type": "system_error_event",
-                    "severity": "medium",
-                    "username": None,
-                    "session_id": None,
-                    "source_ip": None,
-                    "description": "Selected Windows system Error/Critical event summary",
-                    "metadata": {"windows_event_summary": output.stdout[:4000]},
-                    "synthetic": False,
-                })
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return events
+    for offset, record in enumerate(records):
+        record_id = int(record["record_id"])
+        event_id = int(record["event_id"])
+        level = int(record["level"])
+        events.append({
+            "event_id": f"{device_id}-system-{record_id}",
+            "scenario_id": "live",
+            "device_id": device_id,
+            "source_id": f"{device_id}-windows-system",
+            "source_type": "windows_endpoint",
+            "source_sequence": source_sequence + offset,
+            "timestamp": record["timestamp"],
+            "event_type": "system_error_event",
+            "severity": "critical" if level == 1 else "high",
+            "username": None,
+            "session_id": None,
+            "source_ip": None,
+            "description": f"Windows System error event {event_id}",
+            "metadata": {
+                "record_id": record_id,
+                "windows_event_id": event_id,
+                "provider": str(record["source"]),
+            },
+            "synthetic": False,
+        })
+    return events, cursor

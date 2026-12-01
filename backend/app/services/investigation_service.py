@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..agents.ai_client import AIServiceError
-from ..agents.opencode_client import ai_status as get_ai_status
+from ..agents.ai_provider import ai_status as get_ai_status
 from ..agents.investigator import investigate
 from ..agents.skeptic import challenge
 from ..config import AI_ALLOW_NON_SYNTHETIC, GEMINI_ALLOW_NON_SYNTHETIC, CHECKPOINT_PATH, DB_PATH
@@ -20,7 +20,7 @@ from .integrity import verify
 from .response_eligibility import response_eligibility
 from .auth_service import list_device_registry
 
-# Legacy test and integration aliases; runtime uses the OpenCode provider.
+# Legacy test and integration aliases; runtime uses the configured provider.
 gemini_status = get_ai_status
 
 
@@ -296,9 +296,9 @@ def create_investigation(
             ai_events = _ai_evidence(events)
             if non_synthetic and not (AI_ALLOW_NON_SYNTHETIC or GEMINI_ALLOW_NON_SYNTHETIC):
                 ai_status_value = "blocked_non_synthetic_evidence"
-                ai_errors.append("OpenCode was not sent non-synthetic evidence; set AI_ALLOW_NON_SYNTHETIC=true only after reviewing privacy requirements.")
+                ai_errors.append("The configured AI provider was not sent non-synthetic evidence; set AI_ALLOW_NON_SYNTHETIC=true only after reviewing privacy requirements.")
             else:
-                ai_status_value = "opencode_running"
+                ai_status_value = f"{availability.get('provider', 'ai')}_running"
                 try:
                     proposed_result = investigate(investigation_id, ai_events)
                     proposed = proposed_result.output

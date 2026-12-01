@@ -1,7 +1,7 @@
 import uuid
 
 from ..agents.ai_client import AIServiceError
-from ..agents.opencode_client import ai_status
+from ..agents.ai_provider import ai_status
 from ..agents.investigator import investigate
 from ..config import AI_ALLOW_NON_SYNTHETIC, GEMINI_ALLOW_NON_SYNTHETIC
 from ..services.claim_validator import validate_agent_references
@@ -82,7 +82,7 @@ def evaluate_baseline(scenario_id, device_id=None):
         return result
     if any(not event["synthetic"] for event in events) and not (AI_ALLOW_NON_SYNTHETIC or GEMINI_ALLOW_NON_SYNTHETIC):
         result["baseline_status"] = "blocked_non_synthetic_evidence"
-        result["baseline_reason"] = "OpenCode was not sent non-synthetic evidence."
+        result["baseline_reason"] = "The configured AI provider was not sent non-synthetic evidence."
         return result
     try:
         baseline = investigate(result["evaluation_id"], _ai_evidence(verified))

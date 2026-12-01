@@ -2,7 +2,7 @@
 
 | Verification | Result | Executed check |
 |---|---|---|
-| Full backend suite | **PASS** | Stage 3 passed 104 tests. `cd backend; python -m pytest -q --tb=short` on the current worktree: **115 passed**, two existing FastAPI startup-event deprecation warnings. Test setup uses temporary platform, tenant, fallback vault and checkpoint paths. |
+| Full backend suite | **PASS** | `cd backend; python -m pytest -q` on the current worktree: **130 passed**, two existing FastAPI startup-event deprecation warnings. Test setup uses temporary platform, tenant, fallback vault and checkpoint paths. |
 | Frontend production build | **PASS** | `npm --prefix frontend run build`: 1,665 modules; Vite's existing >500 kB minified chunk warning remains. |
 | Enrolment lifecycle | **PASS** | `tests/test_device_enrolment.py`: member and Overseer self-enrolment, unknown/expired/used/revoked codes, invalid assignments, current membership recheck, distinct UUIDs and credentials even with identical hostnames. |
 | Atomicity and guessing protection | **PASS** | Six simultaneous requests for one code: one `201`, five `401`; exactly one device, credential and redemption audit. Injected audit-write failure rolled everything back and retry succeeded. Failed guesses reached `429` and redemption recovered after the window. |
@@ -16,10 +16,30 @@
 | OpenCode live generation | **FAIL — entitlement/limit** | Paid DeepSeek variant returned HTTP 402; explicit free variant returned HTTP 429. Deterministic fallback remained active. |
 | Browser after redemption | **PASS** | A direct HTTP client redeemed the second code and sent a heartbeat and one live event. Chrome showed the registered computer/OS/version, owned telemetry and `Online` status. Overseer revoked the credential in the UI; next heartbeat returned `401`, Client refreshed to `Not reporting`, the original event still verified. No browser page errors observed. |
 | Previous historical archive | **FAIL — historical result** | The previously recorded four-record archive mismatch is preserved. It was not repaired or re-audited in this stage. |
-| Windows collector executable build | **PASS** | PyInstaller produced `collector/dist/SentinelTraceCollector.exe`, 14,406,521 bytes; SHA-256 `f99599c9b90aa36ce6e7aa0131daadf2704f0d48761d9e9f773894d7244a1eb0`. The executable is unsigned. |
-| Real Windows collector, production and independent review | **NOT TESTED** | No physical Windows enrolment, DPAPI credential redemption, real endpoint collection or public deployment was exercised. No live OpenCode call or production load test was performed. |
+| Windows collector executable and DPAPI | **PASS** | Fixed PyInstaller's missing collector search path/output directory, corrected DPAPI `DATA_BLOB` typing, isolated offline queues per device, fixed the collector heartbeat interval, made delivery failures visible, and added bounded Windows System Error/Critical event collection without full event messages or usernames. The rebuilt `collector/dist/SentinelTraceCollector.exe` is 14,425,574 bytes; SHA-256 `19a9644ab584961b9d48cf84ade68714d7d1175314ff0c63f213be075ce1136c`. Collector regression tests pass. The executable is unsigned; physical endpoint monitoring remains untested. |
+| Anthropic provider integration | **PASS (mocked API)** | Validated provider dispatch, status key secrecy, Messages API URL/headers/body, structured JSON schema validation, token usage parsing and sanitized auth/billing/quota errors. No live Claude API request was made. |
+| Real Windows collector, production and independent review | **NOT TESTED** | No physical Windows enrolment, DPAPI credential redemption, real endpoint collection or public deployment was exercised. No live Claude API call or production load test was performed. |
 
 **Readiness:** PASS for beginning Stage 4 integration against the documented collector API. Production readiness is not established.
+
+## Complete local site simulation - 2026-12-01
+
+| Verification | Result | Observed outcome |
+|---|---|---|
+| Current backend suite | **PASS** | `python -m pytest -q --tb=short`: 116 passed; two existing FastAPI deprecation warnings. |
+| Current frontend production build | **PASS** | `npm --prefix frontend run build`: 1,665 modules built. Existing Vite warning for a minified chunk over 500 kB remains. |
+| Overseer and Client authentication | **PASS** | Local browser sign-in, sign-out, session persistence, Client invitation/acceptance, and role-specific navigation worked. |
+| Client device and connection views | **PASS** | The assigned test device appeared only for its Client; status correctly showed Not reporting, no heartbeat, zero preserved events, and revoked credentials. |
+| Device ownership and credentials | **PASS** | Device registration, owner assignment/reassignment/unassignment, enrolment-code generation/revocation, credential issue/rotation/revocation returned expected success statuses. No device credential remains active. |
+| Synthetic demonstration and evidence workflows | **PASS** | Scenario generation, evidence verification, sandbox tamper detection/restoration, investigation and deterministic stress/revalidation actions, simulated response approval/execution/reset, and report generation completed. Simulation reset preserved the six synthetic records. |
+| Client-side and server-side validation | **PASS** | Browser accepted a valid device ID and rejected an invalid one. A server-side password mismatch returned HTTP 422 and displayed readable text without a React render error. |
+| Client invitation routing | **PASS** | Reproduced the 422 caused by an empty invitation token (minimum length 32). Without a token, the UI explains that an Overseer invitation link is required and hides the registration form. With a token-shaped query after signing in as an Overseer, the browser showed the Client acceptance form instead of the prior dashboard; the placeholder token was not submitted. |
+| Invitation to an existing Client | **FAIL** | The API returned `201` and created a redundant single-use invitation for an already active synthetic Client. No invitation-revocation control is exposed; this test invitation expires automatically. |
+| Report JSON download | **NOT TESTED** | Report generation and display succeeded, but browser automation did not capture a completed download event. |
+| OpenCode live inference | **FAIL - entitlement** | The live inference request returned HTTP 402. Deterministic investigation output remained available; no successful live model response is claimed. |
+| Physical collector, public deployment, and production verification | **NOT TESTED** | No physical endpoint enrollment/collection, public deployment, production browser run, or independent security review was performed. |
+
+The local test organisation retains its synthetic demonstration evidence, generated report, and response audit history. No live evidence was added or deleted. The test device remains assigned to the synthetic Client and has no active credential. One redundant invitation created during validation remains until automatic expiry; its token is not reproduced here. These local results do not establish production readiness.
 
 # Stage 2 acceptance gate — 2026-12-01
 

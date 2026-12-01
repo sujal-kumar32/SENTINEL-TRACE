@@ -119,6 +119,7 @@ function EvidenceGlobe({status,recordCount,violationCount,onSelected}){
 
 function AuthScreen({onAuthenticated,notice="",initialMode=""}){
  const invitationToken=new URLSearchParams(window.location.search).get("invite")||"";
+ const hasInvitationToken=invitationToken.length>=32&&invitationToken.length<=128;
  const [mode,setMode]=useState(invitationToken?"client":(initialMode||"login"));
  const [fullName,setFullName]=useState("");
  const [email,setEmail]=useState("");
@@ -150,10 +151,11 @@ function AuthScreen({onAuthenticated,notice="",initialMode=""}){
  return <main className="flex min-h-screen items-center justify-center bg-[#07101f] p-5 text-slate-100">
   <section className="card w-full max-w-lg p-7">
    <div className="mb-6 flex items-center gap-3"><ShieldCheck className="text-cyan-400"/><div><h1 className="font-bold">SENTINEL TRACE</h1><p className="text-xs tracking-widest text-slate-500">SECURE ORGANISATION ACCESS</p></div></div>
-   <h2 className="text-xl font-semibold">{mode==="login"?"Sign in":mode==="client"?"Accept client invitation":"Create an Overseer account"}</h2>
-   <p className="mt-2 text-sm text-slate-400">{mode==="login"?"Sign in to access your organisation's isolated evidence and investigation workspace.":mode==="client"?"Create your account using the invitation issued to your email address.":"Create an organisation and its first Overseer account."}</p>
+   <h2 className="text-xl font-semibold">{mode==="login"?"Sign in":mode==="client"?(hasInvitationToken?"Accept client invitation":"Client invitation required"):"Create an Overseer account"}</h2>
+   <p className="mt-2 text-sm text-slate-400">{mode==="login"?"Sign in to access your organisation's isolated evidence and investigation workspace.":mode==="client"?(hasInvitationToken?"Create your account using the invitation issued to your email address.":"Ask your organisation's Overseer to invite your email, then open the single-use invitation link they send."):"Create an organisation and its first Overseer account."}</p>
    {error&&<p role="alert" className="mt-4 rounded-lg border border-red-900 bg-red-950/40 p-3 text-sm text-red-300">{error}</p>}
-   <form className="mt-5 space-y-3" onSubmit={submit}>
+   {mode==="client"&&!hasInvitationToken&&<p role="alert" className="mt-4 rounded-lg border border-amber-900 bg-amber-950/40 p-3 text-sm text-amber-200">This page has no valid invitation token. Joining requires the link sent by your organisation's Overseer.</p>}
+   {(mode!=="client"||hasInvitationToken)&&<form className="mt-5 space-y-3" onSubmit={submit}>
     {mode!=="login"&&<label className="block text-sm text-slate-300">Full name<input className="mt-1 block w-full" required minLength={1} maxLength={120} value={fullName} onChange={event=>setFullName(event.target.value)}/></label>}
     <label className="block text-sm text-slate-300">Email<input className="mt-1 block w-full" type="email" required autoComplete="email" value={email} onChange={event=>setEmail(event.target.value)}/></label>
     <label className="block text-sm text-slate-300">Password<input className="mt-1 block w-full" type="password" required minLength={mode==="login"?1:12} maxLength={128} autoComplete={mode==="login"?"current-password":"new-password"} value={password} onChange={event=>setPassword(event.target.value)}/></label>
@@ -163,12 +165,12 @@ function AuthScreen({onAuthenticated,notice="",initialMode=""}){
      <label className="block text-sm text-slate-300">Organisation type<select className="mt-1 block w-full" value={organisationType} onChange={event=>setOrganisationType(event.target.value)}><option value="business">Business</option><option value="school">School</option><option value="university">University</option><option value="ngo">NGO</option><option value="other">Other</option></select></label>
     </>}
     <button className="btn w-full" type="submit" disabled={busy}>{busy?"Please wait…":mode==="login"?"Sign in":mode==="client"?"Join organisation":"Create organisation"}</button>
-   </form>
-   {!invitationToken&&<div className="mt-5 flex flex-wrap gap-3 text-sm">
+   </form>}
+   {!hasInvitationToken&&<div className="mt-5 flex flex-wrap gap-3 text-sm">
     {mode!=="login"&&<button className="text-cyan-300" onClick={()=>{setMode("login");setError("")}}>Back to sign in</button>}
     {mode==="login"&&<button className="text-cyan-300" onClick={()=>{setMode("overseer");setError("")}}>Create an organisation</button>}
    </div>}
-   {invitationToken&&<p className="mt-4 break-all text-xs text-slate-500">Invitation token supplied. If this invitation is not for you, close this page and contact the sender.</p>}
+   {hasInvitationToken&&<p className="mt-4 text-xs text-slate-500">Invitation token supplied. If this invitation is not for you, close this page and contact the sender.</p>}
   </section>
  </main>;
 }
@@ -496,12 +498,14 @@ function PublicLanding({onEnter}) {
 }
 
 function App(){
+ const invitationLinkPresent=new URLSearchParams(window.location.search).has("invite");
  const [session,setSession]=useState(null);
  const [loading,setLoading]=useState(true);
  const [sessionNotice,setSessionNotice]=useState("");
- const [publicView,setPublicView]=useState(true);
- const [authMode,setAuthMode]=useState("login");
+ const [publicView,setPublicView]=useState(!invitationLinkPresent);
+ const [authMode,setAuthMode]=useState(invitationLinkPresent?"client":"login");
  useEffect(()=>{
+  if(invitationLinkPresent){setLoading(false);return}
   let active=true;
   const expired=()=>{setCsrfToken(null);setSession(null);setAuthMode("login");setPublicView(false);setSessionNotice("Your session expired or is no longer valid. Sign in again.")};
   window.addEventListener("sentinel-session-expired",expired);
@@ -691,7 +695,7 @@ function DashboardApp({user,organisation,onLogout}){
    {integrity?.violations?.length?<IntegrityViolationList violations={integrity.violations} subject={realm==="demo"?"Demo vault":"Original vault"}/>:<p className="mt-3 text-emerald-300">{realm==="demo"?"No demo-vault violations detected. The demo uses its own isolated evidence and checkpoint.":"No original-vault violations detected. The demonstration uses a separate sandbox copy."}</p>}
   </div>
  </div>;
- else if(page==="Device Monitor") body=<div className="space-y-5"><div className="card p-4 text-sm text-slate-400">Device ownership, registration and credential lifecycle are managed in <button className="text-cyan-300" onClick={()=>setPage("Organisation")}>Organisation</button>.</div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{devices.map(d=><div className="card p-5" key={d.device_id}><div className="flex justify-between"><h3>{d.device_name||d.device_id}</h3><Badge text={d.reporting_status} type={d.reporting_status==="Online"?"verified":"warning"}/></div><p className="mt-4 text-sm text-slate-400">Last heartbeat</p><p>{d.last_heartbeat||"Never"}</p><p className="mt-3 text-sm text-slate-400">Preserved events</p><p className="text-xl">{d.total_received_events||0}</p></div>)}{devices.length===0&&<div className="card p-5 text-sm text-slate-400">No devices are enrolled in this organisation yet. Register and assign a device in Organisation.</div>}</div></div>;
+ else if(page==="Device Monitor") body=<div className="space-y-5"><div className="card p-4 text-sm text-slate-400">Device ownership, registration and credential lifecycle are managed in <button className="text-cyan-300" onClick={()=>setPage("Organisation")}>Organisation</button>.</div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{devices.map(d=><div className="card p-5" key={d.device_id}><div className="flex justify-between"><h3>{d.device_name||d.device_id}</h3><Badge text={d.reporting_status} type={d.reporting_status==="Online"?"verified":"warning"}/></div><p className="mt-4 text-xs text-slate-400">Device ID</p><p className="break-all font-mono text-xs">{d.device_id}</p><p className="mt-3 text-sm text-slate-400">Last heartbeat</p><p>{d.last_heartbeat||"Never"}</p><p className="mt-3 text-sm text-slate-400">Preserved events</p><p className="text-xl">{d.total_received_events||0}</p></div>)}{devices.length===0&&<div className="card p-5 text-sm text-slate-400">No devices are enrolled in this organisation yet. Register and assign a device in Organisation.</div>}</div></div>;
  else if(page==="Organisation") body=<OrganisationWorkspace onInvite={()=>setShowInvite(true)}/>;
  else if(page==="Incident Simulation") body=<Simulation load={load}/>;
  else if(page==="AI Investigation") body=<InvestigationWorkspace onNavigate={setPage} isOverseer={user.role==="overseer"} realm={realm} apiBase={base} sandboxBase={sandboxBase}/>;

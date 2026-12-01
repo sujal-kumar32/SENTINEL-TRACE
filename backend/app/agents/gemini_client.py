@@ -1,8 +1,4 @@
-"""Backward-compatible Gemini-named provider exports.
-
-OpenCode is the runtime provider. This module retains names used by existing
-tests and integrations while delegating status to the provider-neutral client.
-"""
+"""Backward-compatible Gemini-named provider exports."""
 
 import json
 import time
@@ -17,7 +13,7 @@ from ..config import (
 )
 from .ai_client import AIServiceError as GeminiServiceError
 from .ai_client import StructuredGeneration
-from .opencode_client import ai_status, generate_structured as opencode_generate
+from .ai_provider import ai_status, generate_structured as provider_generate
 
 
 def gemini_status():
@@ -102,4 +98,4 @@ def generate_structured(system_instruction: str, payload: dict, response_model: 
                     time.sleep(0.35 * (2 ** attempt))
         except ImportError as exc:
             raise GeminiServiceError("The legacy google-genai package is not installed.") from exc
-    return opencode_generate(system_instruction, payload, response_model)
+    return provider_generate(system_instruction, payload, response_model)

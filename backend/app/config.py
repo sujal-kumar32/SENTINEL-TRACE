@@ -26,6 +26,11 @@ OPENCODE_BASE_URL = os.getenv(
     "https://opencode.ai/inference/openai/v1",
 ).rstrip("/")
 OPENCODE_MODEL = os.getenv("OPENCODE_MODEL", "deepseek-v4.1-flash").strip()
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
+ANTHROPIC_BASE_URL = os.getenv(
+    "ANTHROPIC_BASE_URL", "https://api.anthropic.com",
+).rstrip("/")
+ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "").strip()
 AI_TIMEOUT_SECONDS = int(os.getenv("AI_TIMEOUT_SECONDS", "30"))
 AI_MAX_OUTPUT_TOKENS = int(os.getenv("AI_MAX_OUTPUT_TOKENS", "2048"))
 AI_ALLOW_NON_SYNTHETIC = os.getenv("AI_ALLOW_NON_SYNTHETIC", "false").strip().lower() == "true"

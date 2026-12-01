@@ -7,33 +7,43 @@ class CredentialStorageUnavailable(RuntimeError):
 
 def save_credential(device_id, credential):
     if sys.platform == "win32":
+        import base64
         import ctypes
         from ctypes import wintypes
 
+        class DATA_BLOB(ctypes.Structure):
+            _fields_ = [
+                ("cbData", wintypes.DWORD),
+                ("pbData", ctypes.POINTER(ctypes.c_ubyte)),
+            ]
+
         crypt32 = ctypes.WinDLL("Crypt32.dll")
         crypt32.CryptProtectData.argtypes = [
-            ctypes.POINTER(ctypes.c_ubyte),
+            ctypes.POINTER(DATA_BLOB),
             wintypes.LPCWSTR,
             ctypes.c_void_p,
             ctypes.c_void_p,
             ctypes.c_void_p,
             wintypes.DWORD,
-            ctypes.POINTER(ctypes.c_ubyte),
+            ctypes.POINTER(DATA_BLOB),
         ]
-        # Use DPAPI through Windows Credential Manager-compatible data protection
-        # by storing only an OS-protected blob.
-        import base64
+        crypt32.CryptProtectData.restype = wintypes.BOOL
         blob = (credential + "\n" + device_id).encode("utf-8")
-        import ctypes as c
-        source = c.create_string_buffer(blob)
-        class DATA_BLOB(c.Structure):
-            _fields_ = [("cbData", c.DWORD), ("pbData", c.POINTER(c.c_ubyte))]
-        data = DATA_BLOB(len(blob), c.cast(source, c.POINTER(c.c_ubyte)))
+        source = ctypes.create_string_buffer(blob)
+        data = DATA_BLOB(
+            len(blob), ctypes.cast(source, ctypes.POINTER(ctypes.c_ubyte)),
+        )
         out = DATA_BLOB()
-        if not crypt32.CryptProtectData(c.byref(data), "Sentinel Trace Collector", None, None, None, 0, c.byref(out)):
+        if not crypt32.CryptProtectData(
+            ctypes.byref(data), "Sentinel Trace Collector",
+            None, None, None, 0, ctypes.byref(out),
+        ):
             raise CredentialStorageUnavailable("Windows DPAPI rejected credential storage.")
-        protected = c.string_at(out.pbData, out.cbData)
-        crypt32.LocalFree(out.pbData)
+        protected = ctypes.string_at(out.pbData, out.cbData)
+        kernel32 = ctypes.WinDLL("Kernel32.dll")
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+        kernel32.LocalFree(out.pbData)
         return base64.b64encode(protected).decode("ascii")
     try:
         import keyring
@@ -50,26 +60,40 @@ def load_credential(protected):
     if sys.platform == "win32":
         import base64
         import ctypes
+        from ctypes import wintypes
+
+        class DATA_BLOB(ctypes.Structure):
+            _fields_ = [
+                ("cbData", wintypes.DWORD),
+                ("pbData", ctypes.POINTER(ctypes.c_ubyte)),
+            ]
+
         crypt32 = ctypes.WinDLL("Crypt32.dll")
         crypt32.CryptUnprotectData.argtypes = [
-            ctypes.POINTER(ctypes.c_ubyte),
+            ctypes.POINTER(DATA_BLOB),
             ctypes.POINTER(ctypes.c_wchar_p),
             ctypes.c_void_p,
             ctypes.c_void_p,
             ctypes.c_void_p,
-            ctypes.wintypes.DWORD,
-            ctypes.POINTER(ctypes.c_ubyte),
+            wintypes.DWORD,
+            ctypes.POINTER(DATA_BLOB),
         ]
+        crypt32.CryptUnprotectData.restype = wintypes.BOOL
         raw = base64.b64decode(protected)
         source = ctypes.create_string_buffer(raw)
-        class DATA_BLOB(ctypes.Structure):
-            _fields_ = [("cbData", ctypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
-        data = DATA_BLOB(len(raw), ctypes.cast(source, ctypes.POINTER(ctypes.c_ubyte)))
+        data = DATA_BLOB(
+            len(raw), ctypes.cast(source, ctypes.POINTER(ctypes.c_ubyte)),
+        )
         out = DATA_BLOB()
-        if not crypt32.CryptUnprotectData(ctypes.byref(data), None, None, None, None, 0, ctypes.byref(out)):
+        if not crypt32.CryptUnprotectData(
+            ctypes.byref(data), None, None, None, None, 0, ctypes.byref(out),
+        ):
             raise CredentialStorageUnavailable("Windows DPAPI could not unlock the credential.")
         blob = ctypes.string_at(out.pbData, out.cbData)
-        ctypes.windll.kernel32.LocalFree(out.pbData)
+        kernel32 = ctypes.WinDLL("Kernel32.dll")
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+        kernel32.LocalFree(out.pbData)
         credential, _, device_id = blob.decode("utf-8").partition("\n")
         return device_id, credential
     import keyring
