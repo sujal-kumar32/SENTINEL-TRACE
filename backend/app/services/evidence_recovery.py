@@ -26,13 +26,13 @@ SOURCE_CATALOG = [
     {
         "source_type": "centralised_endpoint_logs",
         "label": "Previously collected centralised endpoint logs",
-        "evidence_types": ["device_heartbeat", "device_disconnection", "process_execution"],
+        "evidence_types": ["device_heartbeat", "device_disconnection", "process_start", "process_termination"],
         "exists_in_synthetic_environment": False,
     },
     {
         "source_type": "endpoint_detection_logs",
         "label": "Endpoint detection and response logs",
-        "evidence_types": ["process_execution", "sensitive_file_access"],
+        "evidence_types": ["process_start", "process_termination", "sensitive_file_access"],
         "exists_in_synthetic_environment": False,
     },
 ]

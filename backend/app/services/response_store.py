@@ -3,6 +3,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from ..config import DB_PATH
+from ..tenant_context import current_organisation_id, tenant_paths
 
 
 RESPONSE_DB_PATH = DB_PATH.parent / "response-simulation.db"
@@ -12,9 +13,11 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def connect_response_db():
-    RESPONSE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(str(RESPONSE_DB_PATH), timeout=30)
+def connect_response_db(db_path=None):
+    organisation_id = current_organisation_id()
+    path = db_path or (tenant_paths(organisation_id).response_db if organisation_id else RESPONSE_DB_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(path), timeout=30)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.execute("PRAGMA journal_mode = WAL")
@@ -48,8 +51,8 @@ def _insert_entity(con, entity):
     )
 
 
-def init_response_db():
-    con = connect_response_db()
+def init_response_db(db_path=None):
+    con = connect_response_db(db_path)
     con.executescript("""
     CREATE TABLE IF NOT EXISTS organisation_entities (
       entity_id TEXT PRIMARY KEY,

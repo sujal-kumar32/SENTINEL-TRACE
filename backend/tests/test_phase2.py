@@ -2,7 +2,6 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import database
@@ -17,16 +16,35 @@ from app.services.claim_validator import validate_agent_references
 
 
 @pytest.fixture
-def phase2_vault(tmp_path, monkeypatch):
-    db_path = tmp_path / "phase2.db"
-    checkpoint = tmp_path / "phase2-checkpoint.json"
-    monkeypatch.setattr(database, "DB_PATH", db_path)
-    monkeypatch.setattr(integrity, "CHECKPOINT_PATH", checkpoint)
-    database.init_db(db_path)
+def phase2_vault(tenant_api):
+    from app.tenant_context import organisation_scope, tenant_paths
+
+    scope = organisation_scope(tenant_api.organisation_id)
+    scope.__enter__()
+    paths = tenant_paths()
+    database.init_db(paths.evidence_db)
     events = generate_scenario_events("B", "phase2-device")
     for event in events:
-        ingest(event, db_path, checkpoint)
-    return db_path, checkpoint, events
+        ingest(event)
+    try:
+        yield Phase2Vault(paths.evidence_db, paths.checkpoint, events, tenant_api.client, tenant_api.organisation_id)
+    finally:
+        scope.__exit__(None, None, None)
+
+
+class Phase2Vault:
+    def __init__(self, database_path, checkpoint_path, events, client, organisation_id):
+        self.database_path = database_path
+        self.checkpoint_path = checkpoint_path
+        self.events = events
+        self.client = client
+        self.organisation_id = organisation_id
+
+    def __iter__(self):
+        return iter((self.database_path, self.checkpoint_path, self.events))
+
+    def __getitem__(self, index):
+        return (self.database_path, self.checkpoint_path, self.events)[index]
 
 
 def test_scenario_b_claims_and_response_are_deterministic(phase2_vault):
@@ -114,7 +132,7 @@ def test_required_evidence_types_preserve_all_or_alternatives(phase2_vault):
 
 def test_investigation_api_stress_test_isolated_and_revalidates(phase2_vault):
     db_path, checkpoint, events = phase2_vault
-    client = TestClient(app)
+    client = phase2_vault.client
     created = client.post(
         "/api/investigations",
         json={"scenario_id": "B", "device_id": "phase2-device", "include_ai": False},
@@ -171,7 +189,7 @@ def test_investigation_api_stress_test_isolated_and_revalidates(phase2_vault):
 
 def test_simulated_contradiction_is_labelled_and_does_not_change_vault(phase2_vault):
     db_path, checkpoint, events = phase2_vault
-    client = TestClient(app)
+    client = phase2_vault.client
     investigation = client.post(
         "/api/investigations",
         json={"scenario_id": "B", "device_id": "phase2-device", "include_ai": False},
@@ -305,12 +323,12 @@ def test_changed_vault_marks_snapshot_stale_and_revalidation_refreshes_it(phase2
     assert len(refreshed["evidence_snapshot"]["events"]) == 10
 
 
-def test_ai_status_endpoint_does_not_expose_credentials():
-    response = TestClient(app).get("/api/ai/status")
+def test_ai_status_endpoint_does_not_expose_credentials(phase2_vault):
+    response = phase2_vault.client.get("/api/ai/status")
     assert response.status_code == 200
-    from app.config import GEMINI_API_KEY, HMAC_SECRET, INGESTION_TOKEN
+    from app.config import GEMINI_API_KEY, HMAC_SECRET
     content = json.dumps(response.json())
-    for secret in (GEMINI_API_KEY, HMAC_SECRET.decode() if HMAC_SECRET else None, INGESTION_TOKEN):
+    for secret in (GEMINI_API_KEY, HMAC_SECRET.decode() if HMAC_SECRET else None):
         if secret:
             assert secret not in content
 
@@ -440,14 +458,9 @@ def test_live_sandbox_integrity_failure_only_marks_matching_investigation_record
     from app import main
     from app.schemas import DemoTamperRequest
     from app.services.sqlite_backup import backup_database
+    from app.tenant_context import tenant_paths
 
-    sandbox_path = db_path.parent / "sandbox-evidence.db"
-    monkeypatch.setattr(main, "DB_PATH", db_path)
-    monkeypatch.setattr(main, "CHECKPOINT_PATH", checkpoint)
-    monkeypatch.setattr(main, "sandbox_db", sandbox_path)
-    monkeypatch.setattr(main, "backup_database", lambda destination: backup_database(destination, db_path))
-    monkeypatch.setattr(investigation_service, "DB_PATH", db_path)
-    monkeypatch.setattr(investigation_service, "CHECKPOINT_PATH", checkpoint)
+    sandbox_path = tenant_paths(phase2_vault.organisation_id).sandbox_db
 
     investigation = investigation_service.create_investigation("B", "phase2-device", include_ai=False)
     target_id = next(item["event_id"] for item in events if item["event_type"] == "unusual_outbound_data_transfer")
@@ -470,12 +483,9 @@ def test_targeted_sandbox_tamper_refreshes_stale_copy_without_changing_original(
     from app import main
     from app.schemas import DemoTamperRequest
     from app.services.sqlite_backup import backup_database
+    from app.tenant_context import tenant_paths
 
-    sandbox_path = db_path.parent / "sandbox-evidence.db"
-    monkeypatch.setattr(main, "DB_PATH", db_path)
-    monkeypatch.setattr(main, "CHECKPOINT_PATH", checkpoint)
-    monkeypatch.setattr(main, "sandbox_db", sandbox_path)
-    monkeypatch.setattr(main, "backup_database", lambda destination: backup_database(destination, db_path))
+    sandbox_path = tenant_paths(phase2_vault.organisation_id).sandbox_db
     backup_database(sandbox_path, db_path)
 
     new_event = generate_scenario_events("B", "phase2-device")[0]

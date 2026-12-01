@@ -1,9 +1,11 @@
 import pytest
+from concurrent.futures import ThreadPoolExecutor
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import database
 from app.routes.responses import router as response_router
+from app.routes.auth import active_overseer
 from app.services import integrity, investigation_service, response_service, response_store
 from app.services.scenarios import generate_scenario_events
 from app.services.evidence_vault import ingest
@@ -81,6 +83,33 @@ def test_simulated_revocation_changes_only_the_evidence_backed_session(response_
 
     with pytest.raises(response_service.ResponseConflict, match="already been executed"):
         response_service.execute_response(evaluation["response_id"], human_approved=True)
+
+
+def test_concurrent_execution_is_serialised_and_executes_once(response_case):
+    _, _, _, investigation, session_id = response_case
+    response_store.init_response_db()
+    evaluation = response_service.evaluate_response(
+        investigation["investigation_id"], investigation["evidence_version"],
+        "REVOKE_SUSPICIOUS_SESSION", session_id,
+    )
+    outcomes = []
+
+    def attempt():
+        try:
+            outcomes.append(("executed", response_service.execute_response(
+                evaluation["response_id"], human_approved=True,
+            )))
+        except response_service.ResponseConflict as exc:
+            outcomes.append(("conflict", str(exc)))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda _: attempt(), range(2)))
+
+    assert len([item for item in outcomes if item[0] == "executed"]) == 1
+    assert len([item for item in outcomes if item[0] == "conflict"]) == 1
+    audit = response_service.response_audit(investigation["investigation_id"])
+    assert audit["total"] == 1
+    assert [event["event_type"] for event in audit["items"][0]["events"]].count("EXECUTED") == 1
 
 
 def test_simulated_action_requires_explicit_human_approval(response_case):
@@ -230,14 +259,18 @@ def test_report_api_persists_and_retrieves_report(response_case):
     _, _, _, investigation, _ = response_case
     app = FastAPI()
     app.include_router(response_router)
+    app.dependency_overrides[active_overseer] = lambda: None
     client = TestClient(app)
 
-    created = client.post("/api/reports", json={"investigation_id": investigation["investigation_id"]})
+    try:
+        created = client.post("/api/reports", json={"investigation_id": investigation["investigation_id"]})
 
-    assert created.status_code == 200
-    report = created.json()
-    assert client.get(f"/api/reports/{report['report_id']}").json() == report
-    assert client.get("/api/reports").json()["total"] == 1
+        assert created.status_code == 200
+        report = created.json()
+        assert client.get(f"/api/reports/{report['report_id']}").json() == report
+        assert client.get("/api/reports").json()["total"] == 1
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_evaluate_rejects_unknown_response_action(response_case):

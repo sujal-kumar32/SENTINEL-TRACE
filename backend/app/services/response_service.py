@@ -3,8 +3,8 @@ import uuid
 from datetime import datetime, timezone
 
 from ..config import DB_PATH
-from ..database import connect
 from ..services.integrity import verify
+from ..tenant_context import current_organisation_id
 from . import investigation_service
 from .response_policy import (
     EXECUTABLE_ACTIONS,
@@ -300,15 +300,13 @@ def evaluate_response(investigation_id, evidence_version, action_type, target_en
 
 def execute_response(response_id, human_approved):
     init_response_db()
-    source_con = connect(DB_PATH)
+    audit_con = connect_response_db()
     try:
-        source_con.execute("BEGIN IMMEDIATE")
-        audit_con = connect_response_db()
+        audit_con.execute("BEGIN IMMEDIATE")
         audit = audit_con.execute(
             "SELECT * FROM response_audit WHERE response_id=?", (response_id,),
         ).fetchone()
         if not audit:
-            audit_con.close()
             raise ResponseNotFound("Response evaluation not found.")
         audit = dict(audit)
         if audit["executed_at"]:
@@ -316,7 +314,6 @@ def execute_response(response_id, human_approved):
                 "detail": "Repeated execution was rejected; the virtual session was not changed again.",
             })
             audit_con.commit()
-            audit_con.close()
             raise ResponseConflict("This simulated action has already been executed.")
 
         investigation = _load_investigation_for_request(
@@ -338,9 +335,9 @@ def execute_response(response_id, human_approved):
                 "explanation": policy["explanation"],
             })
             audit_con.commit()
-            updated = audit_con.execute("SELECT * FROM response_audit WHERE response_id=?", (response_id,)).fetchone()
-            audit_con.close()
-            source_con.rollback()
+            updated = audit_con.execute(
+                "SELECT * FROM response_audit WHERE response_id=?", (response_id,),
+            ).fetchone()
             return _serialize_audit(updated)
 
         if not human_approved:
@@ -355,15 +352,13 @@ def execute_response(response_id, human_approved):
                 "organisation_state_changed": False,
             })
             audit_con.commit()
-            updated = audit_con.execute("SELECT * FROM response_audit WHERE response_id=?", (response_id,)).fetchone()
-            audit_con.close()
-            source_con.rollback()
+            updated = audit_con.execute(
+                "SELECT * FROM response_audit WHERE response_id=?", (response_id,),
+            ).fetchone()
             return _serialize_audit(updated)
 
         target = get_entity(f"session:{audit['target_entity_id']}")
         if not target or target["status"] != "ACTIVE":
-            audit_con.close()
-            source_con.rollback()
             raise ResponseConflict("The target session changed after evaluation; request a fresh policy decision.")
         previous_state = {"session": target, "related_connections": []}
         connections = audit_con.execute(
@@ -386,9 +381,6 @@ def execute_response(response_id, human_approved):
             "SELECT * FROM organisation_entities WHERE entity_id=?", (target["entity_id"],),
         ).fetchone()
         if not resulting_session or resulting_session["status"] != "REVOKED_SIMULATION":
-            audit_con.rollback()
-            audit_con.close()
-            source_con.rollback()
             raise ResponseConflict("The simulated session state did not update; no success was recorded.")
         resulting_state = {
             "session": dict(resulting_session),
@@ -423,12 +415,15 @@ def execute_response(response_id, human_approved):
             "resulting_state": resulting_state,
         })
         audit_con.commit()
-        updated = audit_con.execute("SELECT * FROM response_audit WHERE response_id=?", (response_id,)).fetchone()
-        audit_con.close()
-        source_con.rollback()
+        updated = audit_con.execute(
+            "SELECT * FROM response_audit WHERE response_id=?", (response_id,),
+        ).fetchone()
         return _serialize_audit(updated)
+    except Exception:
+        audit_con.rollback()
+        raise
     finally:
-        source_con.close()
+        audit_con.close()
 
 
 def response_audit(investigation_id=None):
@@ -462,9 +457,17 @@ def generate_investigation_report(investigation_id):
     investigation = investigation_service.get_investigation(investigation_id)
     events = investigation["evidence_snapshot"]["events"]
     report_id = str(uuid.uuid4())
+    provenance = "live" if investigation["scenario_id"] == "live" else "synthetic"
     report = {
         "report_id": report_id,
         "investigation_id": investigation_id,
+        "organisation": current_organisation_id(),
+        "device": investigation["evidence_snapshot"].get("device_id"),
+        "investigation_scope": investigation["evidence_snapshot"].get("scope", {
+            "realm": "synthetic_demo" if investigation["scenario_id"] != "live" else "live",
+            "device_id": investigation["evidence_snapshot"].get("device_id"),
+        }),
+        "provenance": provenance,
         "generated_at": _now(),
         "scenario_id": investigation["scenario_id"],
         "evidence_version": investigation["evidence_version"],
@@ -483,7 +486,11 @@ def generate_investigation_report(investigation_id):
         "response_audit": response_audit(investigation_id)["items"],
         "ai_status": investigation["ai_status"],
         "limitations": [
-            "This report summarizes a synthetic investigation snapshot and does not establish real-world attribution.",
+            (
+                "Live reports are scoped to the selected authorised device and time window; they do not establish real-world attribution."
+                if provenance == "live"
+                else "This report summarizes a synthetic investigation snapshot and does not establish real-world attribution."
+            ),
             "AI-generated material, if present, is advisory; deterministic claims and integrity checks are reported separately.",
             "Response actions are simulation-only and do not change operating-system, network or external account state.",
         ],

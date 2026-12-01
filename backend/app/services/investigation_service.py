@@ -4,17 +4,24 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..agents.gemini_client import GeminiServiceError, gemini_status
+from ..agents.ai_client import AIServiceError
+from ..agents.opencode_client import ai_status as get_ai_status
 from ..agents.investigator import investigate
 from ..agents.skeptic import challenge
-from ..config import CHECKPOINT_PATH, DB_PATH, GEMINI_ALLOW_NON_SYNTHETIC
+from ..config import AI_ALLOW_NON_SYNTHETIC, GEMINI_ALLOW_NON_SYNTHETIC, CHECKPOINT_PATH, DB_PATH
 from ..database import connect
+from ..tenant_context import current_organisation_id, tenant_paths
+from .ai_redaction import redact_events_for_ai
 from .claim_validator import validate_agent_references, validate_hypotheses_against_claims
 from .dependency_graph import build_dependency_graph
 from .evidence_recovery import recommend_sources
 from .evidence_survival_engine import CLAIM_TEMPLATES, compare_claims, evaluate_claims
 from .integrity import verify
 from .response_eligibility import response_eligibility
+from .auth_service import list_device_registry
+
+# Legacy test and integration aliases; runtime uses the OpenCode provider.
+gemini_status = get_ai_status
 
 
 class InvestigationError(RuntimeError):
@@ -48,13 +55,38 @@ def _integrity_state(event_id, result):
     return "UNVERIFIED"
 
 
-def _read_events(scenario_id, device_id=None):
+def _read_events(
+    scenario_id,
+    device_id=None,
+    start_time=None,
+    end_time=None,
+    account_filter=None,
+    session_filter=None,
+):
     con = connect()
-    query = "SELECT * FROM evidence WHERE scenario_id=?"
-    params = [scenario_id]
+    if scenario_id == "live":
+        query = "SELECT * FROM evidence WHERE synthetic=0"
+        params = []
+    else:
+        query = "SELECT * FROM evidence WHERE scenario_id=?"
+        params = [scenario_id]
     if device_id:
         query += " AND device_id=?"
         params.append(device_id)
+    if start_time:
+        query += " AND timestamp>=?"
+        params.append(start_time)
+    if end_time:
+        query += " AND timestamp<=?"
+        params.append(end_time)
+    if account_filter:
+        query += " AND username=?"
+        params.append(account_filter)
+    if session_filter:
+        query += " AND session_id=?"
+        params.append(session_filter)
+    if scenario_id == "live":
+        query += " AND synthetic=0"
     rows = con.execute(query + " ORDER BY chain_sequence ASC", params).fetchall()
     con.close()
 
@@ -90,16 +122,11 @@ def _version(events):
 
 
 def _ai_evidence(events):
-    fields = (
-        "event_id", "timestamp", "event_type", "severity", "username", "device_id",
-        "source_id", "source_type", "session_id", "source_ip", "description",
-        "metadata", "synthetic",
-    )
-    return [
-        {field: event.get(field) for field in fields}
-        for event in events
+    eligible = [
+        event for event in events
         if event["state"] == "VERIFIED" and not event.get("duplicate_of")
     ]
+    return redact_events_for_ai(eligible)
 
 
 def _derived(snapshot, stress):
@@ -149,7 +176,15 @@ def _load_row(investigation_id):
 def get_investigation(investigation_id):
     data = _load_row(investigation_id)
     _, claims, graph, recovery, eligibility = _derived(data["snapshot"], data["stress_state"])
-    current_events, _ = _read_events(data["scenario_id"], data["snapshot"].get("device_id"))
+    scope = data["snapshot"].get("scope", {})
+    current_events, _ = _read_events(
+        data["scenario_id"],
+        scope.get("device_id") or data["snapshot"].get("device_id"),
+        scope.get("start_time"),
+        scope.get("end_time"),
+        scope.get("account_filter"),
+        scope.get("session_filter"),
+    )
     current_version = _version(current_events)
     return {
         "investigation_id": data["investigation_id"],
@@ -159,7 +194,7 @@ def get_investigation(investigation_id):
         "current_evidence_version": current_version,
         "stale": data["evidence_version"] != current_version,
         "ai_status": data["ai_status"],
-        "ai_availability": data["ai_metadata"].get("availability", gemini_status()),
+        "ai_availability": data["ai_metadata"].get("availability", get_ai_status()),
         "ai_errors": data["ai_metadata"].get("errors", []),
         "ai_validation": data["ai_metadata"].get("validation", {}),
         "ai_token_usage": data["ai_metadata"].get("token_usage", {}),
@@ -183,13 +218,59 @@ def list_investigations():
     return {"items": [dict(row) for row in rows], "total": len(rows)}
 
 
-def create_investigation(scenario_id, device_id=None, include_ai=True):
-    events, integrity = _read_events(scenario_id, device_id)
+def create_investigation(
+    scenario_id,
+    device_id=None,
+    include_ai=True,
+    start_time=None,
+    end_time=None,
+    account_filter=None,
+    session_filter=None,
+):
+    if scenario_id == "live":
+        if not device_id:
+            raise InvestigationConflict("A registered device is required for a live investigation.")
+        registry = list_device_registry(current_organisation_id(), device_id=device_id)
+        if not registry:
+            raise InvestigationConflict("The selected device is not registered in this organisation.")
+        if start_time and end_time:
+            try:
+                start_dt = datetime.fromisoformat(start_time.replace("Z", "+00:00")) if isinstance(start_time, str) else start_time
+                end_dt = datetime.fromisoformat(end_time.replace("Z", "+00:00")) if isinstance(end_time, str) else end_time
+            except (ValueError, TypeError):
+                raise InvestigationConflict("Live investigation time filters are invalid.")
+            if end_dt < start_dt:
+                raise InvestigationConflict("Investigation end time must be after start time.")
+    else:
+        start_time = end_time = account_filter = session_filter = None
+    def iso(value):
+        if value is None:
+            return None
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+        return str(value)
+    scope = {
+        "realm": "live" if scenario_id == "live" else "synthetic_demo",
+        "device_id": device_id,
+        "start_time": iso(start_time),
+        "end_time": iso(end_time),
+        "account_filter": account_filter,
+        "session_filter": session_filter,
+    }
+    events, integrity = _read_events(
+        scenario_id,
+        device_id,
+        start_time=iso(start_time),
+        end_time=iso(end_time),
+        account_filter=account_filter,
+        session_filter=session_filter,
+    )
     investigation_id = str(uuid.uuid4())
     snapshot = {
         "snapshot_id": str(uuid.uuid4()),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "device_id": device_id,
+        "scope": scope,
         "integrity_status": integrity["status"],
         "integrity_violations": integrity["violations"],
         "events": events,
@@ -207,17 +288,17 @@ def create_investigation(scenario_id, device_id=None, include_ai=True):
     ai_validation = {"investigator": None, "skeptic": None, "validated_hypotheses": []}
     ai_errors = []
     token_usage = {}
-    ai_status = "not_requested" if not include_ai else "deterministic_only"
+    ai_status_value = "not_requested" if not include_ai else "deterministic_only"
     availability = gemini_status()
     if include_ai:
         if availability["available"]:
             non_synthetic = [event for event in events if not event["synthetic"]]
             ai_events = _ai_evidence(events)
-            if non_synthetic and not GEMINI_ALLOW_NON_SYNTHETIC:
-                ai_status = "blocked_non_synthetic_evidence"
-                ai_errors.append("Gemini was not sent non-synthetic evidence; enable GEMINI_ALLOW_NON_SYNTHETIC only after reviewing privacy requirements.")
+            if non_synthetic and not (AI_ALLOW_NON_SYNTHETIC or GEMINI_ALLOW_NON_SYNTHETIC):
+                ai_status_value = "blocked_non_synthetic_evidence"
+                ai_errors.append("OpenCode was not sent non-synthetic evidence; set AI_ALLOW_NON_SYNTHETIC=true only after reviewing privacy requirements.")
             else:
-                ai_status = "gemini_running"
+                ai_status_value = "opencode_running"
                 try:
                     proposed_result = investigate(investigation_id, ai_events)
                     proposed = proposed_result.output
@@ -229,11 +310,11 @@ def create_investigation(scenario_id, device_id=None, include_ai=True):
                             "invalid_evidence_ids": [],
                             "reason": "Investigator returned a mismatched investigation ID.",
                         }
-                        ai_status = "rejected_invalid_investigator_response"
+                        ai_status_value = "rejected_invalid_investigator_response"
                         ai_errors.append("Investigator response did not match the requested investigation.")
                     elif not reference_result["valid"]:
                         ai_validation["investigator"] = reference_result
-                        ai_status = "rejected_invalid_investigator_references"
+                        ai_status_value = "rejected_invalid_investigator_references"
                         validation_issues = []
                         if reference_result["invalid_evidence_ids"]:
                             validation_issues.append("unknown evidence IDs")
@@ -269,22 +350,22 @@ def create_investigation(scenario_id, device_id=None, include_ai=True):
                                 }
                                 if invalid:
                                     ai_errors.append("Skeptic response cited evidence IDs outside the verified snapshot.")
-                                    ai_status = "partial_invalid_skeptic_references"
+                                    ai_status_value = "partial_invalid_skeptic_references"
                                 elif mismatched_hypothesis:
                                     ai_errors.append("Skeptic response referred to a hypothesis not proposed by the Investigator.")
-                                    ai_status = "partial_invalid_skeptic_response"
+                                    ai_status_value = "partial_invalid_skeptic_response"
                                 else:
                                     token_usage["skeptic"] = skeptic_result.token_usage
                                     skeptic_output = skeptic_json
-                                    ai_status = "available"
-                            except GeminiServiceError as exc:
-                                ai_status = "partial"
+                                    ai_status_value = "available"
+                            except AIServiceError as exc:
+                                ai_status_value = "partial"
                                 ai_errors.append(str(exc))
                         else:
-                            ai_status = "investigator_no_hypotheses"
+                            ai_status_value = "investigator_no_hypotheses"
                             ai_errors.append("The Investigator returned no hypotheses for the Skeptic to review.")
-                except GeminiServiceError as exc:
-                    ai_status = "unavailable"
+                except AIServiceError as exc:
+                    ai_status_value = "unavailable"
                     ai_errors.append(str(exc))
         else:
             ai_errors.append(availability["reason"])
@@ -307,7 +388,7 @@ def create_investigation(scenario_id, device_id=None, include_ai=True):
             investigation_id, scenario_id, snapshot["created_at"], version,
             _json(snapshot), _json(investigator_output) if investigator_output else None,
             _json(skeptic_output) if skeptic_output else None, _json(claims),
-            _json(graph), _json(recovery), _json(eligibility), ai_status,
+            _json(graph), _json(recovery), _json(eligibility), ai_status_value,
             _json(ai_metadata), _json(stress),
         ),
     )
@@ -337,7 +418,15 @@ def _save_stress(data, stress):
 def revalidate_investigation(investigation_id, excluded_evidence_ids=None):
     data = _load_row(investigation_id)
     stress = data["stress_state"]
-    current_events, integrity = _read_events(data["scenario_id"], data["snapshot"].get("device_id"))
+    scope = data["snapshot"].get("scope", {})
+    current_events, integrity = _read_events(
+        data["scenario_id"],
+        scope.get("device_id") or data["snapshot"].get("device_id"),
+        scope.get("start_time"),
+        scope.get("end_time"),
+        scope.get("account_filter"),
+        scope.get("session_filter"),
+    )
     current_version = _version(current_events)
     if current_version != data["evidence_version"]:
         data["snapshot"]["events"] = current_events
@@ -370,15 +459,25 @@ def revalidate_investigation(investigation_id, excluded_evidence_ids=None):
 
 
 def _sandbox_verification():
-    sandbox_path = DB_PATH.parent / "sandbox-evidence.db"
+    organisation_id = current_organisation_id()
+    paths = tenant_paths(organisation_id) if organisation_id else None
+    sandbox_path = paths.sandbox_db if paths else DB_PATH.parent / "sandbox-evidence.db"
     if not sandbox_path.exists():
         raise InvestigationConflict("No sandbox database exists. Use the Evidence Integrity sandbox controls first.")
-    return verify(sandbox_path, CHECKPOINT_PATH)
+    return verify(sandbox_path, paths.checkpoint if paths else CHECKPOINT_PATH)
 
 
 def stress_test(investigation_id, action, evidence_id=None, claim_id=None):
     data = _load_row(investigation_id)
-    current_events, _ = _read_events(data["scenario_id"], data["snapshot"].get("device_id"))
+    scope = data["snapshot"].get("scope", {})
+    current_events, _ = _read_events(
+        data["scenario_id"],
+        scope.get("device_id") or data["snapshot"].get("device_id"),
+        scope.get("start_time"),
+        scope.get("end_time"),
+        scope.get("account_filter"),
+        scope.get("session_filter"),
+    )
     if _version(current_events) != data["evidence_version"]:
         raise InvestigationConflict("Evidence changed after this snapshot. Revalidate it before running a stress test.")
     snapshot_events = data["snapshot"]["events"]

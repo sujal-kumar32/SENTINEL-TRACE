@@ -1,5 +1,5 @@
 from ..investigation_schemas import InvestigatorOutput
-from .gemini_client import generate_structured
+from .opencode_client import generate_structured
 from .prompts import INVESTIGATOR_INSTRUCTIONS
 
 

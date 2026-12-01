@@ -1,5 +1,6 @@
 from enum import Enum
 from typing import Literal
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -80,8 +81,12 @@ class SkepticOutput(StrictModel):
 
 
 class InvestigationRequest(StrictModel):
-    scenario_id: Literal["A", "B", "C"]
+    scenario_id: str = Field(min_length=1, max_length=32)
     device_id: str | None = Field(default=None, max_length=128)
+    start_time: datetime | None = None
+    end_time: datetime | None = None
+    account_filter: str | None = Field(default=None, max_length=128)
+    session_filter: str | None = Field(default=None, max_length=128)
     include_ai: bool = True
 
 
@@ -106,5 +111,5 @@ class EvidenceSelectionRequest(StrictModel):
 
 
 class BaselineEvaluationRequest(StrictModel):
-    scenario_id: Literal["A", "B", "C"]
+    scenario_id: str = Field(min_length=1, max_length=32)
     device_id: str | None = Field(default=None, max_length=128)

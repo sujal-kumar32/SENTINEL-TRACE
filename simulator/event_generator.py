@@ -1,44 +1,78 @@
 import argparse
 import os
-from pathlib import Path
 import time
+
 import requests
-from dotenv import load_dotenv
-from scenarios import SCENARIOS
-from app.services.scenarios import generate_scenario_events
 
-load_dotenv(Path(__file__).resolve().parents[1] / "backend" / ".env")
 
-def generate(scenario_id="A",device_id="device-alpha",source_sequence=1):
-    events=generate_scenario_events(scenario_id,device_id,source_sequence)
-    for event in events:
-        event["timestamp"]=event["timestamp"].isoformat(timespec="seconds").replace("+00:00","Z")
-    return events
+def authenticate(session, backend, email, password):
+    response = session.post(
+        backend.rstrip("/") + "/api/auth/login",
+        json={"email": email, "password": password},
+        timeout=10,
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"Sign-in failed with HTTP {response.status_code}.")
+    session.headers.update({"X-CSRF-Token": response.json()["csrf_token"]})
 
-def send_events(base_url,token,events):
-    sent=0
-    for event in events:
-        response=requests.post(base_url.rstrip("/")+"/api/events",json=event,headers={"X-Ingestion-Token":token},timeout=10)
-        if response.status_code in (201,409): sent+=1
-        else: print("Rejected:",response.status_code,response.text)
-    return sent
+
+def start_scenario(session, backend, scenario_id, device_id):
+    response = session.post(
+        backend.rstrip("/") + "/api/simulation/start",
+        json={"scenario_id": scenario_id, "device_id": device_id},
+        timeout=30,
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"Simulation was rejected with HTTP {response.status_code}.")
+    return response.json()
+
+
+def stop_scenario(session, backend):
+    response = session.post(backend.rstrip("/") + "/api/simulation/stop", timeout=30)
+    if response.status_code != 200:
+        raise RuntimeError(f"Simulation stop was rejected with HTTP {response.status_code}.")
+
 
 def main():
-    parser=argparse.ArgumentParser()
-    parser.add_argument("--scenario","-s",choices=["A","B","C"],default="A")
-    parser.add_argument("--device","-d",default="device-alpha")
-    parser.add_argument("--backend",default=os.getenv("SENTINEL_BACKEND_URL","http://localhost:8000"))
-    parser.add_argument("--token",default=os.getenv("SENTINEL_INGESTION_TOKEN"))
-    parser.add_argument("--once",action="store_true")
-    args=parser.parse_args()
-    if not args.token:
-        parser.error("Provide --token or configure SENTINEL_INGESTION_TOKEN.")
-    sequence=1
-    while True:
-        events=generate(args.scenario,args.device,sequence)
-        print(f"Sent {send_events(args.backend,args.token,events)} events")
-        sequence+=len(events)
-        if args.once: break
-        time.sleep(10)
+    parser = argparse.ArgumentParser(
+        description="Run synthetic scenarios in the authenticated organisation demo vault."
+    )
+    parser.add_argument("--scenario", "-s", choices=["A", "B", "C"], default="A")
+    parser.add_argument("--device", "-d", default="device-alpha")
+    parser.add_argument("--backend", default=os.getenv("SENTINEL_BACKEND_URL", "http://localhost:8000"))
+    parser.add_argument("--email", default=os.getenv("SENTINEL_DEMO_EMAIL"))
+    parser.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+    password = os.getenv("SENTINEL_DEMO_PASSWORD")
+    if not args.email or not password:
+        parser.error("Set SENTINEL_DEMO_EMAIL and SENTINEL_DEMO_PASSWORD for an Overseer account.")
 
-if __name__=="__main__": main()
+    session = requests.Session()
+    authenticate(session, args.backend, args.email, password)
+    run_active = False
+    try:
+        while True:
+            if run_active:
+                stop_scenario(session, args.backend)
+                run_active = False
+            result = start_scenario(session, args.backend, args.scenario, args.device)
+            run_active = True
+            print(
+                f"Started scenario {result['scenario_id']} for {result['device_id']}: "
+                f"{result['events_created']} new synthetic events."
+            )
+            if args.once:
+                break
+            time.sleep(10)
+    except KeyboardInterrupt:
+        print("Simulation stopped.")
+    finally:
+        if run_active and not args.once:
+            stop_scenario(session, args.backend)
+        response = session.post(args.backend.rstrip("/") + "/api/auth/logout", timeout=10)
+        if response.status_code != 200:
+            raise RuntimeError(f"Session logout failed with HTTP {response.status_code}.")
+
+
+if __name__ == "__main__":
+    main()

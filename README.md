@@ -15,12 +15,13 @@ SENTINEL TRACE is a defensive investigation prototype for NEXTGEN AI Hackathon 2
 - Isolated tamper and removal demonstrations
 - Online, not-reporting and unknown simulated device states
 - Deterministic Evidence Survival Engine with explicit AND/OR evidence requirements
-- Optional Gemini Investigator and Skeptic agents using structured, validated JSON
+- Optional OpenCode Investigator and Skeptic agents using structured, validated JSON
 - Evidence dependency graph, investigation snapshots and isolated stress testing
 - Recovery-source recommendations and a simulation-only response eligibility result
 - Isolated virtual organisation with evidence-gated response previews, approval and append-only audit events
 - Persisted investigation reports built from deterministic claims, verified evidence summaries and response history
 - Professional responsive dashboard with React Flow investigation graph
+- Member-bound, single-use device enrolment, collector heartbeats and an owner-scoped Client portal
 
 ## Stack
 - React, Vite, JavaScript, Tailwind CSS, Lucide React, Axios, Three.js, React Flow
@@ -47,21 +48,21 @@ python -m pip install --upgrade pip
 pip install -r backend\requirements.txt
 pip install -r simulator\requirements.txt
 npm --prefix frontend install
-Copy-Item backend\.env.example backend\.env
+if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
 ```
 
-Replace `SENTINEL_HMAC_SECRET` with a random value of at least 32 characters and `SENTINEL_INGESTION_TOKEN` with a random value of at least 16 characters in `backend\.env`. The backend fails closed if either is missing or too short. Do not expose the backend publicly.
+Replace `SENTINEL_HMAC_SECRET` with a random value of at least 32 characters in `backend\.env`. The backend fails closed if it is missing or too short. For local demonstrations only, explicitly set `SENTINEL_DEMO_MODE=true`; keep it `false` in production. Production deployments must also set `SENTINEL_ENV=production` and `SENTINEL_AUTH_COOKIE_SECURE=true`, and use HTTPS. Do not expose this prototype publicly.
 
-Gemini is optional. To enable it, configure `GEMINI_API_KEY` and `GEMINI_MODEL` in `backend\.env` using a model currently available to your Google Gen AI account. The backend uses the Google Gen AI SDK Interactions API and sends requests without server-side storage. `GEMINI_TIMEOUT` and `GEMINI_MAX_OUTPUT_TOKENS` are bounded settings. Requests are subject to the account's model quota and rate limits. Without credentials, deterministic investigation remains available and the UI explicitly reports deterministic-only mode. Non-synthetic records are not sent to Gemini unless `GEMINI_ALLOW_NON_SYNTHETIC=true` is deliberately enabled after reviewing data-handling requirements. Never place Gemini credentials in frontend files.
+OpenCode AI is optional. Configure `OPENCODE_API_KEY`, `OPENCODE_MODEL` and `OPENCODE_BASE_URL` in `backend\.env` using an explicitly authorised application inference key. The default Chat Completions base is `https://opencode.ai/inference/openai/v1`. Free-model restrictions and account entitlements are provider-dependent; this application does not spoof clients or bypass restrictions. Without a key, deterministic investigation remains available. Live evidence is not sent externally unless `AI_ALLOW_NON_SYNTHETIC=true` is deliberately enabled after privacy review. Never place OpenCode credentials in frontend files.
 
-The original inconsistent demonstration vault is preserved under `backend\data\archive\2026-11-30\`. The current local `.env` points to a separate fresh demo vault at `backend\data\demo-vault.db` and its checkpoint; do not repoint the app to the archived files unless you are intentionally investigating them.
+The original inconsistent demonstration vault is preserved under `backend\data\archive\2026-11-30\`. Authenticated APIs use `SENTINEL_PLATFORM_DB_PATH` and `SENTINEL_TENANT_DATA_ROOT`. Legacy `SENTINEL_DB_PATH` and `SENTINEL_CHECKPOINT_PATH` are not the live stores for newly registered organisations.
 
 ## Run the application
 
 Backend:
 ```powershell
 cd backend
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 
 Frontend:
@@ -71,34 +72,49 @@ npm --prefix frontend run dev
 
 Open `http://localhost:5173`. API documentation is at `http://127.0.0.1:8000/docs`.
 
+## Enrol an authorised computer (Stage 3)
+
+1. Sign in as an **Overseer**. Open **Live → Organisation → Add Device**. Select a member or leave **Myself (this Overseer)** selected.
+2. Select **Generate Enrolment Code**, check the expiration and use **Copy Code**. Share it privately with the assigned member. The default lifetime is 15 minutes. **Pending enrolments → Revoke Enrolment Code** cancels an unused code.
+3. The collector contract accepts the code at `POST /api/devices/enrol` and returns a new device ID and scoped credential once. **There is no Windows installer in this stage.** To exercise the API on an authorised test computer, use the [enrolment, heartbeat and event examples](docs/API_CONTRACT.md#device-enrolment-and-windows-collector-contract); no administrative password or browser session is sent.
+4. Refresh the **Organisation** registry to see the assigned member, computer metadata, last heartbeat and reporting status. Open **Credentials → Revoke Device Credential** to stop future transmissions. Prior evidence remains in the vault.
+5. An invited **Client** can open **Device Enrolment** for their own pending instructions, **My Devices** for permitted telemetry, **Connection Status** for heartbeats and **Monitoring Policy** for visibility rules.
+
+Live enrolment works with demo mode off. The existing **Manual device registration** workflow remains available for previously configured devices.
+
 ## Run one synthetic scenario
-With the backend running:
+Create an Overseer account in the dashboard and opt in to demo mode in `backend\.env`. With the backend running, use that account's credentials in the current PowerShell session:
 ```powershell
+$env:SENTINEL_DEMO_EMAIL="overseer@example.com"
+$env:SENTINEL_DEMO_PASSWORD="your-overseer-password"
 python simulator\event_generator.py --once --scenario A
 python simulator\event_generator.py --once --scenario B
 python simulator\event_generator.py --once --scenario C
 ```
 
-For continuous generation:
+The authenticated simulator calls the organisation-scoped demo API; it cannot inject synthetic events into live evidence. `--once` starts one run for the dashboard to manage. For repeated runs:
 ```powershell
 python simulator\event_generator.py --scenario B --device device-alpha
 ```
 
-Press Ctrl+C to stop generation. The device will stop reporting while records remain in the evidence vault.
+Press Ctrl+C to stop repeated runs; the simulator stops its current run and revokes its session. Simulation reset stops active runs but preserves demonstration evidence.
 
-## Single-laptop fallback
-Use `http://localhost:8000` and the token configured in `backend\.env`. The simulator sends events over HTTP to the backend.
+## Authentication and organisation isolation
+Dashboard APIs require an authenticated organisation membership. Collector enrolment uses a one-time code; heartbeat and live event ingestion use the resulting organisation/device-bound credential. Overseers can also issue single-use Client invitations. Passwords are Argon2id-hashed; sessions are opaque server-side records delivered in HttpOnly cookies; session-authenticated mutations require the CSRF token in `X-CSRF-Token`.
+
+Evidence, checkpoints, investigations, sandbox copies, response state, audits, reports and simulation data are stored under separate organisation directories. Live evidence and synthetic demonstration data use separate realms. Existing legacy databases and archived evidence have not been re-hashed or migrated into these stores; verified pre-migration copies are retained under `backend\data\security-backups\`. Review [docs/SECURITY.md](docs/SECURITY.md) for boundaries, limitations and verification status. This prototype is not certified or independently assessed for public deployment.
 
 ## Two-laptop demonstration
-1. On the trusted backend laptop, set `SENTINEL_CORS_ORIGINS` to the frontend origin and run Uvicorn on its local-network address.
-2. Configure the frontend laptop with `VITE_API_URL=http://BACKEND-IP:8000` and run npm.
-3. Set the simulator's `SENTINEL_BACKEND_URL` and `SENTINEL_INGESTION_TOKEN` to match the backend.
-4. Restrict access to a trusted local network and never expose port 8000 publicly.
+1. On the backend, set `SENTINEL_CORS_ORIGINS` to the exact trusted frontend origin and run Uvicorn on its local-network address.
+2. Configure the frontend with `VITE_API_URL=http://BACKEND-IP:8000` and start it.
+3. Use an authenticated Overseer account; issue a Client invitation for the second account if needed.
+4. Restrict access to a trusted network. Use HTTPS for any non-local network and never expose this prototype publicly.
 
 Example:
 ```powershell
 $env:SENTINEL_BACKEND_URL="http://192.168.1.25:8000"
-$env:SENTINEL_INGESTION_TOKEN="your-local-token"
+$env:SENTINEL_DEMO_EMAIL="overseer@example.com"
+$env:SENTINEL_DEMO_PASSWORD="your-overseer-password"
 python simulator\event_generator.py --once --scenario B
 ```
 
@@ -116,7 +132,7 @@ SHA-256 detects modification and chain inconsistencies in a later verification. 
 
 ## Phase 2 safety notes
 - AI summaries are proposals; deterministic rules and evidence integrity remain authoritative.
-- Gemini receives only verified evidence fields, not hashes, checkpoint keys, ingestion tokens, environment contents or scenario ground truth.
+- OpenCode receives only verified, redacted evidence fields, not hashes, checkpoint keys, ingestion tokens, environment contents or scenario ground truth.
 - Stress-test exclusions and simulated contradictions are stored in investigation snapshots, not the original evidence chain.
 - Recovery sources are recommendations; no external system is queried.
 - Response eligibility only describes whether an action may be simulated. No real remediation is executed.
@@ -127,9 +143,11 @@ SHA-256 detects modification and chain inconsistencies in a later verification. 
 - Only `REVOKE_SUSPICIOUS_SESSION` can change virtual state. Other response options are previews only.
 - Evidence loss, contradictory claims, stale investigations, integrity failures and target mismatches block execution. The original evidence vault is not modified by response actions or organisation reset.
 - Reports preserve the investigation snapshot status and limitations; they do not imply real-world attribution or remediation.
-- Gemini quota exhaustion leaves any live Gemini-only baseline marked pending/unavailable. No scores are fabricated.
+- OpenCode authentication or quota failures leave the deterministic investigation active. No AI results are fabricated.
 
 See [docs/EVIDENCE_SURVIVAL_ENGINE.md](docs/EVIDENCE_SURVIVAL_ENGINE.md) for rule semantics and limitations.
 
-## Next phase
-Phase 3 implementation is in progress. Real-world remediation, external account changes, firewall changes, process termination and unrestricted automatic execution are intentionally out of scope.
+## Security status
+The Stage 2 gate passed 88 backend tests. Stage 3 passed 104, including checkpoint recovery; the full current suite passed **115**. The frontend production build and isolated Chrome enrolment workflow passed. Live OpenCode generation was **NOT TESTED** in these runs. See [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) and [TEST_RESULTS.md](TEST_RESULTS.md) for verification scope.
+
+The multi-tenant foundation is implemented and covered by automated direct-API tests. Local browser checks used two organisations and both account roles. Production deployment readiness remains unverified; see [TEST_RESULTS.md](TEST_RESULTS.md) and [docs/SECURITY.md](docs/SECURITY.md). Real-world remediation, external account changes, firewall changes, process termination and unrestricted automatic execution remain intentionally out of scope.

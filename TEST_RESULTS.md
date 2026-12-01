@@ -1,4 +1,74 @@
-# Phase 1 Acceptance Audit
+# Stage 3 secure device enrolment — 2026-12-01
+
+| Verification | Result | Executed check |
+|---|---|---|
+| Full backend suite | **PASS** | Stage 3 passed 104 tests. `cd backend; python -m pytest -q --tb=short` on the current worktree: **115 passed**, two existing FastAPI startup-event deprecation warnings. Test setup uses temporary platform, tenant, fallback vault and checkpoint paths. |
+| Frontend production build | **PASS** | `npm --prefix frontend run build`: 1,665 modules; Vite's existing >500 kB minified chunk warning remains. |
+| Enrolment lifecycle | **PASS** | `tests/test_device_enrolment.py`: member and Overseer self-enrolment, unknown/expired/used/revoked codes, invalid assignments, current membership recheck, distinct UUIDs and credentials even with identical hostnames. |
+| Atomicity and guessing protection | **PASS** | Six simultaneous requests for one code: one `201`, five `401`; exactly one device, credential and redemption audit. Injected audit-write failure rolled everything back and retry succeeded. Failed guesses reached `429` and redemption recovered after the window. |
+| Role, tenant and secret boundaries | **PASS** | Denied cross-organisation assignment, enumeration and revocation; denied Client administration, missing CSRF and collector-supplied identity fields. Verifiers and device secrets absent from listing/audit output; plaintext secrets absent from the database dump. |
+| Collector and evidence | **PASS** | Registered device submits heartbeat and live event. Wrong device ID, revoked credential, oversized streaming request and excess heartbeats rejected. Heartbeat/registration/revocation preserve original event contents, hashes and checkpoint bytes. |
+| Missing checkpoint or lost evidence | **PASS** | `test_missing_checkpoint_recovery_and_shortened_tail_refusal`: a missing checkpoint blocked the next append; explicit reconciliation restored the original bytes. After removal of the final evidence row in the isolated test vault, both append and reconciliation refused to replace the checkpoint. |
+| Existing installation upgrade | **PASS** | Reapplied platform initialisation twice to a temporary pre-enrolment registry; the existing device, owner, user session and credential still worked. |
+| Local browser workflow | **PASS** | Headless Chrome, production frontend build and isolated loopback Uvicorn. From the landing page, an Overseer signed in, selected a member, generated/copied a code, viewed expiry, revoked it and issued another. The assigned Client saw the pending reference and instructions; a peer Client and a separate organisation saw no pending code. |
+| Sign-in and organisation creation | **PASS** | Chrome successfully created an Overseer organisation, opened the dashboard, logged out to sign-in, and signed back in using the created account. |
+| OpenCode model catalog and connection | **PASS** | The configured key was not disclosed. Model catalog and connection discovery returned HTTP 200. |
+| OpenCode live generation | **FAIL — entitlement/limit** | Paid DeepSeek variant returned HTTP 402; explicit free variant returned HTTP 429. Deterministic fallback remained active. |
+| Browser after redemption | **PASS** | A direct HTTP client redeemed the second code and sent a heartbeat and one live event. Chrome showed the registered computer/OS/version, owned telemetry and `Online` status. Overseer revoked the credential in the UI; next heartbeat returned `401`, Client refreshed to `Not reporting`, the original event still verified. No browser page errors observed. |
+| Previous historical archive | **FAIL — historical result** | The previously recorded four-record archive mismatch is preserved. It was not repaired or re-audited in this stage. |
+| Windows collector executable build | **PASS** | PyInstaller produced `collector/dist/SentinelTraceCollector.exe`, 14,406,521 bytes; SHA-256 `f99599c9b90aa36ce6e7aa0131daadf2704f0d48761d9e9f773894d7244a1eb0`. The executable is unsigned. |
+| Real Windows collector, production and independent review | **NOT TESTED** | No physical Windows enrolment, DPAPI credential redemption, real endpoint collection or public deployment was exercised. No live OpenCode call or production load test was performed. |
+
+**Readiness:** PASS for beginning Stage 4 integration against the documented collector API. Production readiness is not established.
+
+# Stage 2 acceptance gate — 2026-12-01
+
+**PASS:** `cd backend; python -m pytest -q` ran 88 tests (the previous 85 plus three explicit regressions), with two FastAPI `on_event` warnings. **PASS:** `npm --prefix frontend run build` completed with the Vite chunk-size warning.
+
+| Direct API check | Result | Evidence in `backend/tests/test_stage2_security.py` |
+|---|---|---|
+| Two Clients in one organisation cannot read each other's devices or telemetry | PASS | `test_client_to_client_device_and_telemetry_isolation` |
+| Cross-organisation access and Client restrictions on investigations, reports and responses | PASS | `test_overseer_cross_organisation_resource_access_is_denied`, `test_client_scope_own_devices_telemetry_and_denied_org_wide_routes` |
+| Revoking and rotating credentials stops the old credential | PASS | `test_credential_lifecycle_revocation_rotation_and_org_boundary` |
+| Demo → investigation → stress test → approved simulated response → report | PASS | `test_full_demo_workflow_investigation_stress_response_and_report` |
+| Concurrent first ingestion and chain appends | PASS after fix | `test_concurrent_live_ingestion_serialises_chain_appends`: 16 accepted, contiguous sequences, verified final checkpoint. Previously concurrent requests returned 503 during first-store creation or the interval between append and checkpoint publication. |
+| Failed checkpoint write and explicit recovery | PASS | `test_checkpoint_write_failure_blocks_ingestion_and_reconciles` preserves the committed row, blocks another append, reconciles, then accepts the next sequence. `test_checkpoint_consistency_blocks_ingestion_until_explicit_reconcile` rejects a broken chain. |
+| Original evidence retained | PASS | Sandbox restore, simulation reset, stress-test and virtual response checks also run in `test_platform_tenant_security.py`, `test_phase2.py` and `test_phase3_response.py`. |
+
+# Historical multi-tenant security verification
+
+This earlier 74-test verification predates the Stage 2 gate above.
+
+## Results
+
+| Check | Result | Evidence |
+|---|---|---|
+| Full backend suite | **PASS** | `python -m pytest -q`: 74 passed, 2 existing FastAPI startup-event deprecation warnings |
+| Frontend production build | **PASS** | `npm --prefix frontend run build` completed; existing Vite chunk-size warning remains |
+| Simulator syntax | **PASS** | `python -m py_compile simulator\event_generator.py` |
+| Authenticated simulator | **PASS** | Ran Scenario C through the authenticated demo API in a temporary isolated backend; 4 synthetic events created |
+| Unauthenticated API rejection | **PASS** | Direct API tests reject unauthenticated evidence, investigation, report, sandbox, simulation and response requests |
+| Role authorization | **PASS** | Direct API tests reject Client access to Overseer-only invitation, device, simulation, demo, sandbox, integrity-verification and response-execution operations |
+| Organisation A/B data isolation | **PASS** | Direct API tests cover evidence, devices, investigations, reports, response IDs, demo data, live sandbox and independently verified checkpoints |
+| Simulation reset preserves evidence | **PASS** | Direct API tests confirm reset stops runs and retains original synthetic records |
+| Session logout invalidation | **PASS** | Auth test confirms the server-side session is revoked and subsequent `/api/auth/me` returns 401 |
+| Credential/session secrecy | **PASS** | Tests verify session/device credentials are not returned by unrelated APIs and device credential storage is hashed |
+| Two-organisation browser check | **PASS (local only)** | Separate Org A and Org B accounts were created; each had an Overseer and invited Client. Scenario A created three demo records in Org A; Org B showed zero. Both Client dashboards hid Overseer-only navigation; logout returned to sign-in and consumed invitation URLs were removed. |
+| Archived legacy evidence | **FAIL (pre-existing archive)** | The preserved four-record archive's historical chain/checkpoint did not verify during pre-migration inventory. It was not regenerated or rewritten. |
+| Production deployment readiness | **NOT TESTED** | No production environment, independent security review, deployment configuration review or penetration test was performed. |
+
+Public deployment readiness is **NOT ESTABLISHED**. The browser check used temporary local databases and does not constitute independent verification.
+
+## Caveats at the time of the 74-test verification
+
+- Two existing FastAPI `on_event` deprecation warnings remain.
+- Vite reports a minified JavaScript chunk larger than 500 kB.
+- Device credential rotation revokes the previous credential, but there is no separate listing/revocation endpoint yet.
+- Legacy databases are retained outside tenant APIs; organization ownership was not inferred or migrated.
+
+---
+
+# Historical Phase 1 Acceptance Audit
 
 Audit performed 2026-11-30 against an isolated audit database. The regular local evidence database was not used for destructive tests.
 
